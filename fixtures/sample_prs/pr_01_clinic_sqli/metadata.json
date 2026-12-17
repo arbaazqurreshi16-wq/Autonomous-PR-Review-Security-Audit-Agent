@@ -13,7 +13,7 @@
     "denticare_ops/appointments.py"
   ],
   "expected_clean": false,
-  "planted_bug_count": 3,
+  "planted_bug_count": 4,
   "planted_bugs": [
     {
       "id": "PR01-B1",
@@ -44,6 +44,16 @@
       "side": "RIGHT",
       "anchor": "def find_by_date(self, day: str",
       "description": "`day` is never parsed as an ISO date and `status` is not allow-listed before use (missing input validation)."
+    },
+    {
+      "id": "PR01-B4",
+      "category": "sql_injection_input_validation",
+      "severity": "high",
+      "path": "denticare_ops/appointments.py",
+      "line": 58,
+      "side": "RIGHT",
+      "anchor": "def search_patient_records(conn: sqlite3.Connection, last_name: str, clinic_id: str)",
+      "description": "search_patient_records accepts clinic_id as a free-form string and never validates it as a positive integer or checks it against the caller's clinic, so reception at one clinic can query another clinic's patient records."
     }
   ]
 }

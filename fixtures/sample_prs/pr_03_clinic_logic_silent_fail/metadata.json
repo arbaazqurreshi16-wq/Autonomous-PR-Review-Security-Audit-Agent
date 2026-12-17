@@ -40,10 +40,10 @@
       "category": "off_by_one_none_bugs",
       "severity": "high",
       "path": "denticare_ops/stock.py",
-      "line": 77,
+      "line": 78,
       "side": "RIGHT",
-      "anchor": "price = unit_prices.get(item.item_id)",
-      "description": "unit_prices.get() returns None for an unpriced consumable; `price * item.quantity` then raises TypeError."
+      "anchor": "price * item.quantity",
+      "description": "unit_prices.get() returns None for an unpriced consumable; `price * item.quantity` then raises TypeError (swallowed by the except below, so the invoice is silently left incomplete)."
     },
     {
       "id": "PR03-B4",

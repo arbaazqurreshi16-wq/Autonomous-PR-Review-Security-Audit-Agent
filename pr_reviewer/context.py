@@ -72,6 +72,10 @@ class HunkContext(BaseModel):
     enclosing: list[SymbolSpan] = Field(description="Symbols containing the whole changed range, outer -> inner")
     touched_symbols: list[SymbolSpan] = Field(description="Innermost symbols containing each added line")
     source_available: bool = True
+    symbol_sources: dict[str, str] = Field(
+        default_factory=dict,
+        description="Full source text of each touched symbol, keyed by qualname (lines start_line..end_line)",
+    )
 
     @property
     def innermost(self) -> SymbolSpan | None:
@@ -242,7 +246,9 @@ class ContextExtractor:
 
         return HunkContext(path=file_diff.path, hunk_index=hunk_index, hunk_header=header,
                            start_line=start, end_line=end, window_start=w_start, window_end=w_end,
-                           surrounding=surrounding, enclosing=enclosing, touched_symbols=touched)
+                           surrounding=surrounding, enclosing=enclosing, touched_symbols=touched,
+                           symbol_sources={s.qualname: "\n".join(lines[s.start_line - 1:s.end_line])
+                                           for s in touched})
 
     def for_file(self, file_diff: FileDiff) -> list[HunkContext]:
         return [self.for_hunk(file_diff, i) for i in range(len(file_diff.hunks))]

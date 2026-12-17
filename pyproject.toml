@@ -8,6 +8,12 @@ dependencies = [
     "pydantic>=2.7",
 ]
 
+[project.optional-dependencies]
+llm = [
+    "anthropic>=0.70",
+    "openai>=1.40",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
