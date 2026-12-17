@@ -19,12 +19,7 @@ from pr_reviewer.profiles import PROFILES_DIR, ReviewProfile, RiskCategory, load
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "fixtures" / "sample_prs"
-PR_IDS = [
-    "pr_01_clinic_sqli",
-    "pr_02_clinic_missing_auth",
-    "pr_03_clinic_logic_silent_fail",
-    "pr_04_clinic_clean_feature",
-]
+PR_IDS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
 
 
 def load_pr(pr_id: str):
@@ -142,8 +137,10 @@ def test_fixture_integrity(pr_id):
 
 def test_fixture_bug_counts():
     counts = {pid: load_pr(pid)[1]["planted_bug_count"] for pid in PR_IDS}
+    assert len(counts) >= 8
     assert counts["pr_04_clinic_clean_feature"] == 0
-    assert all(counts[p] > 0 for p in PR_IDS[:3])
+    assert all(counts[p] > 0 for p in ("pr_01_clinic_sqli", "pr_02_clinic_missing_auth",
+                                       "pr_03_clinic_logic_silent_fail"))
 
 
 # ---------------------------------------------------------------- diff parser

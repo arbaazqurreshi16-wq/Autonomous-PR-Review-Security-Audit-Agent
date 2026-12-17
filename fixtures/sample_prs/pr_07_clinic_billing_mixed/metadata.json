@@ -1,0 +1,69 @@
+{
+  "id": "pr_07_clinic_billing_mixed",
+  "number": 107,
+  "title": "Invoice voiding, revenue dashboard and receipt helpers",
+  "description": "Adds invoice voiding, a revenue-between-dates query for the dashboard, instalment totals, receipt email lookup and refund totals.",
+  "author": "billing-dev",
+  "base_branch": "main",
+  "head_branch": "feature/billing-dashboard",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/billing.py"
+  ],
+  "expected_clean": false,
+  "planted_bug_count": 5,
+  "planted_bugs": [
+    {
+      "id": "PR07-B1",
+      "category": "unauthorized_record_mutation",
+      "severity": "critical",
+      "path": "denticare_ops/billing.py",
+      "line": 50,
+      "side": "RIGHT",
+      "anchor": "\"UPDATE invoices SET status = 'void'",
+      "description": "void_invoice updates an invoice's status with no require_role check; any staff account can void invoices."
+    },
+    {
+      "id": "PR07-B2",
+      "category": "sql_injection_input_validation",
+      "severity": "critical",
+      "path": "denticare_ops/billing.py",
+      "line": 57,
+      "side": "RIGHT",
+      "anchor": "sql = \"SELECT COALESCE(SUM(total_cents), 0) FROM invoices WHERE issued_on BETWEEN",
+      "description": "revenue_between builds SQL with str.format() from `start`/`end` (SQL injection, no date validation)."
+    },
+    {
+      "id": "PR07-B3",
+      "category": "off_by_one_none_bugs",
+      "severity": "high",
+      "path": "denticare_ops/billing.py",
+      "line": 65,
+      "side": "RIGHT",
+      "anchor": "while i <= len(lines):",
+      "description": "`while i <= len(lines)` reads lines[len(lines)] and raises IndexError (off-by-one)."
+    },
+    {
+      "id": "PR07-B4",
+      "category": "off_by_one_none_bugs",
+      "severity": "high",
+      "path": "denticare_ops/billing.py",
+      "line": 72,
+      "side": "RIGHT",
+      "anchor": "return patient.email.lower()",
+      "description": "find_patient() returns None for unknown ids and Patient.email is Optional; `.email.lower()` raises AttributeError."
+    },
+    {
+      "id": "PR07-B5",
+      "category": "silent_exception_swallowing",
+      "severity": "high",
+      "path": "denticare_ops/billing.py",
+      "line": 80,
+      "side": "RIGHT",
+      "anchor": "except Exception:",
+      "description": "refund_total swallows every error and returns 0, so a DB failure shows a patient as having no refunds."
+    }
+  ]
+}

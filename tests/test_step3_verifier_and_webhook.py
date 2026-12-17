@@ -257,7 +257,7 @@ def make_client(tmp_path):
     def _make(secret=SECRET, fixture="pr_01_clinic_sqli", calls=None, fetcher=None):
         calls = [] if calls is None else calls
         app = create_app(webhook_secret=secret, db_path=tmp_path / "reviews.sqlite3",
-                         pr_fetcher=fetcher or fixture_fetcher(fixture, calls))
+                         pr_fetcher=fetcher or fixture_fetcher(fixture, calls), background=False)
         return TestClient(app), calls, app
     return _make
 
@@ -335,9 +335,11 @@ class TestWebhookFlow:
     def test_idempotency_survives_restart(self, tmp_path):
         calls: list = []
         db = tmp_path / "ledger.sqlite3"
-        c1 = TestClient(create_app(webhook_secret=SECRET, db_path=db, pr_fetcher=fixture_fetcher("pr_01_clinic_sqli", calls)))
+        c1 = TestClient(create_app(webhook_secret=SECRET, db_path=db, pr_fetcher=fixture_fetcher("pr_01_clinic_sqli", calls),
+                                   background=False))
         post(c1, pr_event())
-        c2 = TestClient(create_app(webhook_secret=SECRET, db_path=db, pr_fetcher=fixture_fetcher("pr_01_clinic_sqli", calls)))
+        c2 = TestClient(create_app(webhook_secret=SECRET, db_path=db, pr_fetcher=fixture_fetcher("pr_01_clinic_sqli", calls),
+                                   background=False))
         assert post(c2, pr_event()).json()["status"] == "duplicate"
         assert len(calls) == 1
 

@@ -7,7 +7,9 @@ Endpoints
   the raw body with ``GITHUB_WEBHOOK_SECRET``), handles ``pull_request``
   ``opened`` / ``synchronize`` / ``reopened``, claims the
   ``(repo_full_name, pr_number, head_sha)`` key in SQLite so redeliveries are
-  skipped, runs the pipeline and submits the review (dry-run by default).
+  skipped, then returns ``202 accepted`` and runs the pipeline + submit as a
+  background task (dry-run by default). ``DENTICARE_BACKGROUND=0`` runs inline.
+* ``GET  /reviews/{owner}/{repo}/{pr_number}/{head_sha}``: outcome of a review.
 * ``POST /review/fixture`` (alias ``/review/local``): runs the pipeline on a
   bundled fixture or on raw diff text + head files, returning the
   ``VerifiedReview`` and the GitHub payload that would be posted.
@@ -29,11 +31,11 @@ import os
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
@@ -100,12 +102,14 @@ class ReviewStore:
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
 
-    def claim(self, repo: str, pr: int, sha: str, delivery_id: str | None) -> bool:
+    def claim(self, repo: str, pr: int, sha: str, delivery_id: str | None, stale_after_s: int = 900) -> bool:
         """Atomically claim the key. False if it was already processed or is in progress.
 
-        A previously *failed* attempt can be re-claimed so a redelivery retries it.
+        A previously *failed* attempt, or a ``processing`` row older than
+        ``stale_after_s`` (worker died mid-job), can be re-claimed so a redelivery retries it.
         """
         now = self._now()
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=stale_after_s)).isoformat()
         with self._lock:
             cur = self._conn.execute(
                 """INSERT INTO reviews (repo_full_name, pr_number, head_sha, status, delivery_id, created_at, updated_at)
@@ -113,8 +117,9 @@ class ReviewStore:
                    ON CONFLICT (repo_full_name, pr_number, head_sha) DO UPDATE
                      SET status = 'processing', delivery_id = excluded.delivery_id,
                          attempts = reviews.attempts + 1, error = NULL, updated_at = excluded.updated_at
-                     WHERE reviews.status = 'failed'""",
-                (repo, pr, sha, delivery_id, now, now),
+                     WHERE reviews.status = 'failed'
+                        OR (reviews.status = 'processing' AND reviews.updated_at < ?)""",
+                (repo, pr, sha, delivery_id, now, now, cutoff),
             )
             self._conn.commit()
             return cur.rowcount == 1
@@ -217,11 +222,16 @@ def create_app(
     pr_fetcher: PRFetcher | None = None,
     review_client_factory: Callable[[str], GitHubReviewClient] | None = None,
     use_llm: bool | None = None,
+    background: bool | None = None,
 ) -> FastAPI:
+    """Build the app. ``background=True`` (default) acknowledges the webhook with 202
+    right after the signature check and idempotency claim, and runs fetch, audit and
+    submit as a background task; ``False`` runs them inline (handy for debugging)."""
     secret = webhook_secret if webhook_secret is not None else os.environ.get("GITHUB_WEBHOOK_SECRET") or None
     dry = dry_run if dry_run is not None else _env_flag("DENTICARE_DRY_RUN", True)
     prof = profile or os.environ.get("DENTICARE_PROFILE", "modern_denticare")
     llm = use_llm if use_llm is not None else _env_flag("DENTICARE_USE_LLM", False)
+    run_in_background = background if background is not None else _env_flag("DENTICARE_BACKGROUND", True)
     store = ReviewStore(db_path or os.environ.get("DENTICARE_DB_PATH", ".denticare/reviews.sqlite3"))
     fetcher = pr_fetcher or github_fetcher
     out_dir = os.environ.get("DENTICARE_OUTPUT_DIR")
@@ -232,15 +242,38 @@ def create_app(
     app = FastAPI(title="Modern Denticare PR Reviewer", version="0.3.0")
     app.state.store = store
     app.state.dry_run = dry
+    app.state.background = run_in_background
     if not secret:
         logger.warning("GITHUB_WEBHOOK_SECRET not set: webhook signatures are NOT verified")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "profile": prof, "dry_run": dry, "signature_required": bool(secret)}
+        return {"status": "ok", "profile": prof, "dry_run": dry, "signature_required": bool(secret),
+                "background": run_in_background}
+
+    def process_review(repo: str, number: int, head_sha: str, pr_author: str | None) -> dict[str, Any]:
+        """Fetch, audit, verify and submit one PR head. Records the outcome; never raises."""
+        key = {"repo": repo, "pr_number": number, "head_sha": head_sha}
+        try:
+            snap = fetcher(repo, number, head_sha)
+            review = run_review_with_files(snap.diff_text, snap.files, prof, use_llm=llm, offline=not llm)
+            result = make_client(repo).submit_review(number, review, head_sha, pr_author=pr_author)
+        except Exception as exc:  # record and let a redelivery retry
+            logger.exception("review failed for %s#%s@%s", repo, number, head_sha)
+            err = f"{type(exc).__name__}: {exc}"
+            store.fail(repo, number, head_sha, err)
+            return {"status": "failed", **key, "error": err}
+        out = {"status": "reviewed", **key, "decision": review.decision,
+               "inline_comments": len(review.inline_comments), "submit": result.model_dump()}
+        if result.status == "error":
+            store.fail(repo, number, head_sha, result.error or "submit failed")
+            out["status"] = "failed"
+            return out
+        store.complete(repo, number, head_sha, review.decision, out)
+        return out
 
     @app.post("/webhook/github")
-    async def github_webhook(request: Request) -> JSONResponse:
+    async def github_webhook(request: Request, background_tasks: BackgroundTasks) -> JSONResponse:
         body = await request.body()
         if not verify_signature(secret, body, request.headers.get("X-Hub-Signature-256")):
             raise HTTPException(status_code=401, detail="invalid or missing X-Hub-Signature-256")
@@ -257,7 +290,8 @@ def create_app(
             pr = payload["pull_request"]
             number = int(pr["number"])
             head_sha = pr["head"]["sha"]
-        except (ValueError, KeyError, TypeError) as exc:
+            author = (pr.get("user") or {}).get("login")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise HTTPException(status_code=400, detail=f"malformed pull_request payload: {exc}") from exc
         if action not in HANDLED_ACTIONS:
             return JSONResponse({"status": "ignored", "reason": f"action {action!r} not handled"}, status_code=202)
@@ -267,22 +301,27 @@ def create_app(
             existing = store.get(repo, number, head_sha) or {}
             return JSONResponse({"status": "duplicate", **key, "previous_status": existing.get("status"),
                                  "decision": existing.get("decision")})
-        try:
-            snap = fetcher(repo, number, head_sha)
-            review = run_review_with_files(snap.diff_text, snap.files, prof, use_llm=llm, offline=not llm)
-            result = make_client(repo).submit_review(number, review, head_sha)
-        except Exception as exc:  # record and let a redelivery retry
-            logger.exception("review failed for %s#%s@%s", repo, number, head_sha)
-            store.fail(repo, number, head_sha, f"{type(exc).__name__}: {exc}")
-            return JSONResponse({"status": "failed", **key, "error": f"{type(exc).__name__}: {exc}"}, status_code=500)
-        body_out = {"status": "reviewed", **key, "decision": review.decision,
-                    "inline_comments": len(review.inline_comments), "submit": result.model_dump()}
-        if result.status == "error":
-            store.fail(repo, number, head_sha, result.error or "submit failed")
-            body_out["status"] = "failed"
-            return JSONResponse(body_out, status_code=502)
-        store.complete(repo, number, head_sha, review.decision, body_out)
-        return JSONResponse(body_out)
+
+        if run_in_background:
+            # Ack within GitHub's 10 s delivery window; the (possibly slow, LLM-backed)
+            # review runs after the response is sent. Starlette runs sync callables in
+            # its threadpool, so the event loop is never blocked.
+            background_tasks.add_task(process_review, repo, number, head_sha, author)
+            return JSONResponse({"status": "accepted", **key,
+                                 "status_url": f"/reviews/{repo}/{number}/{head_sha}"}, status_code=202)
+
+        out = process_review(repo, number, head_sha, author)
+        code = 200 if out["status"] == "reviewed" else (502 if "submit" in out else 500)
+        return JSONResponse(out, status_code=code)
+
+    @app.get("/reviews/{owner}/{name}/{pr_number}/{head_sha}")
+    def review_status(owner: str, name: str, pr_number: int, head_sha: str) -> dict[str, Any]:
+        row = store.get(f"{owner}/{name}", pr_number, head_sha)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no review recorded for this head")
+        result = json.loads(row["result_json"]) if row.get("result_json") else None
+        return {"status": row["status"], "decision": row["decision"], "attempts": row["attempts"],
+                "error": row["error"], "updated_at": row["updated_at"], "result": result}
 
     def _local(req: LocalReviewRequest) -> dict[str, Any]:
         kw = dict(use_llm=req.use_llm, offline=req.offline, min_confidence=req.min_confidence)

@@ -48,6 +48,20 @@ class SubmitResult(BaseModel):
     html_url: str | None = None
     error: str | None = None
     saved_to: str | None = None
+    event_sent: str | None = None
+    downgraded: bool = False
+    notes: list[str] = []
+
+
+def _error_message(resp: httpx.Response) -> str:
+    try:
+        data = resp.json()
+        msg = data.get("message", "")
+        errors = data.get("errors") or []
+        detail = "; ".join(e if isinstance(e, str) else e.get("message", "") for e in errors)
+        return (f"{msg}: {detail}" if detail else msg)[:300] or resp.text[:300]
+    except ValueError:
+        return resp.text[:300]
 
 
 class GitHubReviewClient:
@@ -62,6 +76,8 @@ class GitHubReviewClient:
         output_dir: str | Path | None = None,
         timeout: float = 20.0,
         transport: httpx.BaseTransport | None = None,
+        same_author_mode: bool | None = None,
+        token_login: str | None = None,
     ) -> None:
         if not (_SLUG_RE.match(owner) and _SLUG_RE.match(repo)):
             raise ValueError(f"invalid owner/repo: {owner!r}/{repo!r}")
@@ -72,6 +88,11 @@ class GitHubReviewClient:
         self.output_dir = Path(output_dir) if output_dir else None
         self.timeout = timeout
         self._transport = transport
+        # The token's account authored the PRs it reviews (e.g. a personal token on your
+        # own repo): GitHub rejects APPROVE from it, so send COMMENT up front.
+        self.same_author_mode = (same_author_mode if same_author_mode is not None
+                                 else os.environ.get("DENTICARE_SAME_AUTHOR_TOKEN", "").lower() in {"1", "true", "yes"})
+        self.token_login = token_login if token_login is not None else os.environ.get("GITHUB_TOKEN_LOGIN")
 
     @classmethod
     def from_full_name(cls, full_name: str, **kw: Any) -> "GitHubReviewClient":
@@ -116,43 +137,75 @@ class GitHubReviewClient:
         path.write_text(json.dumps(payload, indent=2))
         return str(path)
 
-    def submit_review(self, pull_number: int, review: VerifiedReview, commit_id: str) -> SubmitResult:
+    @staticmethod
+    def downgrade_approval(payload: dict[str, Any], reason: str) -> dict[str, Any]:
+        """Turn an APPROVE payload into a COMMENT with an explanatory note."""
+        note = ("\n\n> **Note:** no blocking issues were found and this review would have been an **approval**, "
+                f"but it was posted as a comment instead ({reason}). GitHub does not allow the account that "
+                "authored a pull request to approve it; use a separate bot/GitHub App identity to approve.")
+        return dict(payload, event="COMMENT", body=payload["body"] + note)
+
+    def submit_review(self, pull_number: int, review: VerifiedReview, commit_id: str,
+                      *, pr_author: str | None = None) -> SubmitResult:
         payload = self.build_review_payload(review, commit_id)
         endpoint = self.reviews_endpoint(pull_number)
+        notes: list[str] = []
+        downgraded = False
+        if payload["event"] == "APPROVE":
+            reason = None
+            if self.same_author_mode:
+                reason = "same-author token mode is configured"
+            elif pr_author and self.token_login and pr_author.lower() == self.token_login.lower():
+                reason = f"the token belongs to the PR author @{pr_author}"
+            if reason:
+                payload, downgraded = self.downgrade_approval(payload, reason), True
+                notes.append(f"APPROVE downgraded to COMMENT before sending: {reason}")
         saved = self._save(pull_number, payload)
+
+        def result(status: str, **kw: Any) -> SubmitResult:
+            final = kw.pop("payload", payload)
+            return SubmitResult(status=status, dry_run=self.dry_run, endpoint=endpoint, payload=final,
+                                saved_to=saved, event_sent=final["event"], downgraded=kw.pop("downgraded", downgraded),
+                                notes=notes, **kw)
+
         if self.dry_run:
-            return SubmitResult(status="dry_run", dry_run=True, endpoint=endpoint, payload=payload, saved_to=saved)
+            return result("dry_run")
         if not self.token:
-            return SubmitResult(status="error", dry_run=False, endpoint=endpoint, payload=payload, saved_to=saved,
-                                error="GITHUB_TOKEN is not set; refusing to send")
+            return result("error", error="GITHUB_TOKEN is not set; refusing to send")
         try:
             with self._client() as client:
                 resp = client.post(endpoint, json=payload)
+                if resp.status_code == 422 and payload["event"] == "APPROVE":
+                    # Most often "Can not approve your own pull request".
+                    msg = _error_message(resp)
+                    payload = self.downgrade_approval(payload, f"GitHub refused the approval: {msg}")
+                    downgraded = True
+                    notes.append(f"APPROVE rejected with 422 ({msg}); retried as COMMENT")
+                    logger.warning("approval rejected (%s); retrying as COMMENT", msg)
+                    resp = client.post(endpoint, json=payload)
                 if resp.status_code == 422 and payload["comments"]:
                     # Usually a line GitHub won't map (e.g. stale commit). Fall back to a
                     # body-only review so the findings are not lost.
-                    logger.warning("GitHub rejected inline comments (422): %s", resp.text[:300])
-                    fallback = dict(payload, comments=[], body=payload["body"] + "\n\n" + "\n\n---\n\n".join(
+                    msg = _error_message(resp)
+                    logger.warning("GitHub rejected inline comments (422): %s", msg)
+                    payload = dict(payload, comments=[], body=payload["body"] + "\n\n" + "\n\n---\n\n".join(
                         f"`{c['path']}:{c['line']}`\n\n{c['body']}" for c in payload["comments"]))
-                    resp2 = client.post(endpoint, json=fallback)
+                    notes.append(f"inline comments rejected ({msg}); moved into the review body")
+                    resp2 = client.post(endpoint, json=payload)
                     if resp2.is_success:
                         data = resp2.json()
-                        return SubmitResult(status="submitted_without_inline", dry_run=False, endpoint=endpoint,
-                                            payload=fallback, http_status=resp2.status_code, review_id=data.get("id"),
-                                            html_url=data.get("html_url"), saved_to=saved,
-                                            error=f"inline comments rejected: {resp.text[:300]}")
+                        return result("submitted_without_inline", payload=payload, http_status=resp2.status_code,
+                                      review_id=data.get("id"), html_url=data.get("html_url"),
+                                      error=f"inline comments rejected: {msg}")
                     resp = resp2
                 if not resp.is_success:
-                    return SubmitResult(status="error", dry_run=False, endpoint=endpoint, payload=payload,
-                                        http_status=resp.status_code, saved_to=saved,
-                                        error=f"GitHub API {resp.status_code}: {resp.text[:500]}")
+                    return result("error", payload=payload, http_status=resp.status_code,
+                                  error=f"GitHub API {resp.status_code}: {resp.text[:500]}")
                 data = resp.json()
-                return SubmitResult(status="submitted", dry_run=False, endpoint=endpoint, payload=payload,
-                                    http_status=resp.status_code, review_id=data.get("id"),
-                                    html_url=data.get("html_url"), saved_to=saved)
+                return result("submitted", payload=payload, http_status=resp.status_code,
+                              review_id=data.get("id"), html_url=data.get("html_url"))
         except httpx.HTTPError as exc:
-            return SubmitResult(status="error", dry_run=False, endpoint=endpoint, payload=payload, saved_to=saved,
-                                error=f"{type(exc).__name__}: {exc}")
+            return result("error", payload=payload, error=f"{type(exc).__name__}: {exc}")
 
     # -- read helpers (used by the webhook to build a snapshot) -------------
     def fetch_pr_diff(self, pull_number: int) -> str:

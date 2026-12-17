@@ -1,0 +1,18 @@
+{
+  "id": "pr_06_clinic_clean_refactor",
+  "number": 106,
+  "title": "Refactor inventory repository to typed StockLevel rows",
+  "description": "Extracts shared SQL, returns a StockLevel dataclass, and allow-lists category filters. No behaviour change for callers beyond types.",
+  "author": "stockroom-dev",
+  "base_branch": "main",
+  "head_branch": "refactor/stock-level",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/inventory.py"
+  ],
+  "expected_clean": true,
+  "planted_bug_count": 0,
+  "planted_bugs": []
+}

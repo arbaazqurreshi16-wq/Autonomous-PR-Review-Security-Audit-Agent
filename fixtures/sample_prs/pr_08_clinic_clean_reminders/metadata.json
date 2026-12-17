@@ -1,0 +1,18 @@
+{
+  "id": "pr_08_clinic_clean_reminders",
+  "number": 108,
+  "title": "Send SMS appointment reminders",
+  "description": "Builds reminders for the next 24h and sends them through the clinic SMS CLI with env-based credentials, list-form subprocess and structured error handling.",
+  "author": "frontdesk-dev",
+  "base_branch": "main",
+  "head_branch": "feature/sms-reminders",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/reminders.py"
+  ],
+  "expected_clean": true,
+  "planted_bug_count": 0,
+  "planted_bugs": []
+}

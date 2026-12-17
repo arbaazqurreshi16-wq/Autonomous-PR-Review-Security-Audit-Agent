@@ -1,0 +1,49 @@
+{
+  "id": "pr_05_clinic_unsafe_export",
+  "number": 105,
+  "title": "Add report uploads and nightly database backup",
+  "description": "Lets the clinic manager upload report files from the admin page and adds a nightly sqlite dump pushed to S3.",
+  "author": "ops-dev",
+  "base_branch": "main",
+  "head_branch": "feature/backups-and-uploads",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/exports.py"
+  ],
+  "expected_clean": false,
+  "planted_bug_count": 3,
+  "planted_bugs": [
+    {
+      "id": "PR05-B1",
+      "category": "hardcoded_secrets",
+      "severity": "critical",
+      "path": "denticare_ops/exports.py",
+      "line": 18,
+      "side": "RIGHT",
+      "anchor": "BACKUP_S3_SECRET = \"",
+      "description": "S3 secret key for the backup bucket is committed in source."
+    },
+    {
+      "id": "PR05-B2",
+      "category": "unsafe_file_command_execution",
+      "severity": "high",
+      "path": "denticare_ops/exports.py",
+      "line": 38,
+      "side": "RIGHT",
+      "anchor": "dest = os.path.join(EXPORT_DIR, filename)",
+      "description": "Uploaded `filename` is joined to EXPORT_DIR without basename/resolve checks: '../' or an absolute path writes anywhere the service can write (path traversal)."
+    },
+    {
+      "id": "PR05-B3",
+      "category": "unsafe_file_command_execution",
+      "severity": "critical",
+      "path": "denticare_ops/exports.py",
+      "line": 48,
+      "side": "RIGHT",
+      "anchor": "subprocess.run(f\"sqlite3 {db_path} .dump > {dump_file}\", shell=True",
+      "description": "Backup runs an interpolated shell string with shell=True; `db_path`/`label` can inject commands."
+    }
+  ]
+}

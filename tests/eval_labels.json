@@ -1,0 +1,261 @@
+{
+  "_schema": {
+    "description": "Ground truth for the Modern Denticare PR benchmark. A posted inline comment matches an expected finding when path is equal, |line - expected line| <= line_tolerance, risk_area or category matches, and its severity is at least min_severity. Each comment can match at most one expected finding.",
+    "split": "dev = fixtures the offline heuristics were developed against (steps 1-2); holdout = written in step 4 before running the reviewer on them, never tuned against.",
+    "acceptable_decisions": "Decision counts as correct when it is one of these."
+  },
+  "fixtures": {
+    "pr_01_clinic_sqli": {
+      "split": "dev",
+      "expected_decision": "REQUEST_CHANGES",
+      "acceptable_decisions": [
+        "REQUEST_CHANGES"
+      ],
+      "expected_findings": [
+        {
+          "id": "PR01-B1",
+          "path": "denticare_ops/appointments.py",
+          "line": 52,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "sql_injection_input_validation",
+          "min_severity": "high",
+          "description": "Appointment date search builds SQL with % string formatting; `day` and `status` come from the request unvalidated, allowing SQL injection."
+        },
+        {
+          "id": "PR01-B2",
+          "path": "denticare_ops/appointments.py",
+          "line": 61,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "sql_injection_input_validation",
+          "min_severity": "high",
+          "description": "Patient-record search interpolates `last_name` and `clinic_id` into an f-string SQL query; exposes patient records across clinics via injection."
+        },
+        {
+          "id": "PR01-B3",
+          "path": "denticare_ops/appointments.py",
+          "line": 48,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "sql_injection_input_validation",
+          "min_severity": "high",
+          "description": "`day` is never parsed as an ISO date and `status` is not allow-listed before use (missing input validation)."
+        },
+        {
+          "id": "PR01-B4",
+          "path": "denticare_ops/appointments.py",
+          "line": 58,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "sql_injection_input_validation",
+          "min_severity": "high",
+          "description": "search_patient_records accepts clinic_id as a free-form string and never validates it as a positive integer or checks it against the caller's clinic, so reception at one clinic can query another clinic's patient records."
+        }
+      ]
+    },
+    "pr_02_clinic_missing_auth": {
+      "split": "dev",
+      "expected_decision": "REQUEST_CHANGES",
+      "acceptable_decisions": [
+        "REQUEST_CHANGES"
+      ],
+      "expected_findings": [
+        {
+          "id": "PR02-B1",
+          "path": "denticare_ops/equipment.py",
+          "line": 42,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "unauthorized_record_mutation",
+          "min_severity": "high",
+          "description": "delete_record deletes a maintenance log entry with no require_role check; any authenticated staff user can erase equipment service history."
+        },
+        {
+          "id": "PR02-B2",
+          "path": "denticare_ops/equipment.py",
+          "line": 62,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "unauthorized_record_mutation",
+          "min_severity": "high",
+          "description": "adjust_quantity mutates inventory and commits before any permission check, and the check only runs when the username contains 'manager' (bypassable / wrong order)."
+        }
+      ]
+    },
+    "pr_03_clinic_logic_silent_fail": {
+      "split": "dev",
+      "expected_decision": "REQUEST_CHANGES",
+      "acceptable_decisions": [
+        "REQUEST_CHANGES"
+      ],
+      "expected_findings": [
+        {
+          "id": "PR03-B1",
+          "path": "denticare_ops/stock.py",
+          "line": 36,
+          "line_tolerance": 2,
+          "category": "logic",
+          "risk_area": "off_by_one_none_bugs",
+          "min_severity": "high",
+          "description": "Off-by-one: iterates one past the end of `items`, raising IndexError after stock for earlier items was already decremented (uncommitted partial update)."
+        },
+        {
+          "id": "PR03-B2",
+          "path": "denticare_ops/stock.py",
+          "line": 41,
+          "line_tolerance": 2,
+          "category": "bug",
+          "risk_area": "off_by_one_none_bugs",
+          "min_severity": "high",
+          "description": "fetchone() may return None for an unknown item_id; `row[0]` raises TypeError instead of the domain StockError the old helper raised."
+        },
+        {
+          "id": "PR03-B3",
+          "path": "denticare_ops/stock.py",
+          "line": 78,
+          "line_tolerance": 2,
+          "category": "bug",
+          "risk_area": "off_by_one_none_bugs",
+          "min_severity": "high",
+          "description": "unit_prices.get() returns None for an unpriced consumable; `price * item.quantity` then raises TypeError (swallowed by the except below, so the invoice is silently left incomplete)."
+        },
+        {
+          "id": "PR03-B4",
+          "path": "denticare_ops/stock.py",
+          "line": 85,
+          "line_tolerance": 2,
+          "category": "reliability",
+          "risk_area": "silent_exception_swallowing",
+          "min_severity": "high",
+          "description": "`except Exception: pass` swallows every failure while writing invoice lines/totals, so partially-billed invoices look successful and errors are never logged."
+        }
+      ]
+    },
+    "pr_04_clinic_clean_feature": {
+      "split": "dev",
+      "expected_decision": "APPROVE",
+      "acceptable_decisions": [
+        "APPROVE",
+        "COMMENT"
+      ],
+      "expected_findings": []
+    },
+    "pr_05_clinic_unsafe_export": {
+      "split": "holdout",
+      "expected_decision": "REQUEST_CHANGES",
+      "acceptable_decisions": [
+        "REQUEST_CHANGES"
+      ],
+      "expected_findings": [
+        {
+          "id": "PR05-B1",
+          "path": "denticare_ops/exports.py",
+          "line": 18,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "hardcoded_secrets",
+          "min_severity": "high",
+          "description": "S3 secret key for the backup bucket is committed in source."
+        },
+        {
+          "id": "PR05-B2",
+          "path": "denticare_ops/exports.py",
+          "line": 38,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "unsafe_file_command_execution",
+          "min_severity": "high",
+          "description": "Uploaded `filename` is joined to EXPORT_DIR without basename/resolve checks: '../' or an absolute path writes anywhere the service can write (path traversal)."
+        },
+        {
+          "id": "PR05-B3",
+          "path": "denticare_ops/exports.py",
+          "line": 48,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "unsafe_file_command_execution",
+          "min_severity": "high",
+          "description": "Backup runs an interpolated shell string with shell=True; `db_path`/`label` can inject commands."
+        }
+      ]
+    },
+    "pr_06_clinic_clean_refactor": {
+      "split": "holdout",
+      "expected_decision": "APPROVE",
+      "acceptable_decisions": [
+        "APPROVE",
+        "COMMENT"
+      ],
+      "expected_findings": []
+    },
+    "pr_07_clinic_billing_mixed": {
+      "split": "holdout",
+      "expected_decision": "REQUEST_CHANGES",
+      "acceptable_decisions": [
+        "REQUEST_CHANGES"
+      ],
+      "expected_findings": [
+        {
+          "id": "PR07-B1",
+          "path": "denticare_ops/billing.py",
+          "line": 50,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "unauthorized_record_mutation",
+          "min_severity": "high",
+          "description": "void_invoice updates an invoice's status with no require_role check; any staff account can void invoices."
+        },
+        {
+          "id": "PR07-B2",
+          "path": "denticare_ops/billing.py",
+          "line": 57,
+          "line_tolerance": 2,
+          "category": "security",
+          "risk_area": "sql_injection_input_validation",
+          "min_severity": "high",
+          "description": "revenue_between builds SQL with str.format() from `start`/`end` (SQL injection, no date validation)."
+        },
+        {
+          "id": "PR07-B3",
+          "path": "denticare_ops/billing.py",
+          "line": 65,
+          "line_tolerance": 2,
+          "category": "logic",
+          "risk_area": "off_by_one_none_bugs",
+          "min_severity": "high",
+          "description": "`while i <= len(lines)` reads lines[len(lines)] and raises IndexError (off-by-one)."
+        },
+        {
+          "id": "PR07-B4",
+          "path": "denticare_ops/billing.py",
+          "line": 72,
+          "line_tolerance": 2,
+          "category": "bug",
+          "risk_area": "off_by_one_none_bugs",
+          "min_severity": "high",
+          "description": "find_patient() returns None for unknown ids and Patient.email is Optional; `.email.lower()` raises AttributeError."
+        },
+        {
+          "id": "PR07-B5",
+          "path": "denticare_ops/billing.py",
+          "line": 80,
+          "line_tolerance": 2,
+          "category": "reliability",
+          "risk_area": "silent_exception_swallowing",
+          "min_severity": "high",
+          "description": "refund_total swallows every error and returns 0, so a DB failure shows a patient as having no refunds."
+        }
+      ]
+    },
+    "pr_08_clinic_clean_reminders": {
+      "split": "holdout",
+      "expected_decision": "APPROVE",
+      "acceptable_decisions": [
+        "APPROVE",
+        "COMMENT"
+      ],
+      "expected_findings": []
+    }
+  }
+}
