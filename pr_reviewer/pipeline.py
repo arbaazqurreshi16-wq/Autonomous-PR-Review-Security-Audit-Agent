@@ -72,7 +72,7 @@ def run_fixture(name: str, profile: str | ReviewProfile | None = None, **kw) -> 
     d = FIXTURES_DIR / safe_name(name, "fixture")
     if not d.is_dir():
         raise FileNotFoundError(name)
-    meta = json.loads((d / "metadata.json").read_text())
-    review = run_review((d / meta["diff_file"]).read_text(), d / meta["repo_dir"],
+    meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
+    review = run_review((d / meta["diff_file"]).read_text(encoding="utf-8"), d / meta["repo_dir"],
                         profile or meta.get("profile", "modern_denticare"), **kw)
     return review, meta

@@ -32,7 +32,7 @@ def isolate(monkeypatch, tmp_path):
 class TestPersonalProjectsProfile:
     def test_loads_and_validates(self):
         p = load_profile("personal_projects")
-        raw = json.loads((PROFILES_DIR / "personal_projects.json").read_text())
+        raw = json.loads((PROFILES_DIR / "personal_projects.json").read_text(encoding="utf-8"))
         assert ReviewProfile.model_validate(raw) == p
         assert p.domain_name == "personal_projects_ai_python"
         assert p.protected_entities == []
@@ -107,7 +107,7 @@ class TestCliProfiles:
     def test_markdown_summary(self, tmp_path, capsys):
         md = tmp_path / "summary.md"
         cli.main(["review", "--fixture", "pr_02_clinic_missing_auth", "--markdown", str(md)])
-        text = md.read_text()
+        text = md.read_text(encoding="utf-8")
         assert text.startswith("## 🔴 PR review: Request Changes")
         assert "`denticare_ops/equipment.py:42`" in text
 
@@ -132,7 +132,7 @@ class TestCliProfiles:
 
 @pytest.fixture(scope="module")
 def wf():
-    data = yaml.safe_load(WORKFLOW.read_text())
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     data["on"] = data.pop(True, data.get("on"))  # PyYAML reads the bare `on` key as boolean True
     return data
 
@@ -191,7 +191,7 @@ class TestWorkflow:
 
     def test_minimal_permissions_and_no_inline_secrets(self, wf):
         assert wf["permissions"] == {"contents": "read", "pull-requests": "write"}
-        raw = WORKFLOW.read_text()
+        raw = WORKFLOW.read_text(encoding="utf-8")
         assert not re.search(r"(sk-|ghp_|AKIA)[A-Za-z0-9]{8,}", raw)
         assert "${{ github.event.pull_request.title }}" not in raw  # no untrusted text interpolated into shell
 

@@ -134,7 +134,7 @@ class GitHubReviewClient:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         path = self.output_dir / f"{self.owner}__{self.repo}__pr{int(pull_number)}__{payload['commit_id'][:12]}__{stamp}.json"
-        path.write_text(json.dumps(payload, indent=2))
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return str(path)
 
     @staticmethod

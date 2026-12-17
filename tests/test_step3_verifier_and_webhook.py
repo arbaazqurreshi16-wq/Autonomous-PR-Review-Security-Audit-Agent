@@ -30,7 +30,7 @@ def no_keys(monkeypatch):
 
 
 def fixture_diff(name: str):
-    return parse_unified_diff((FIXTURES / name / "pr.diff").read_text())
+    return parse_unified_diff((FIXTURES / name / "pr.diff").read_text(encoding="utf-8"))
 
 
 def mk(line: int, *, source="static", path="denticare_ops/appointments.py", risk="sql_injection_input_validation",
@@ -173,7 +173,7 @@ class TestGitHubClient:
         res = client.submit_review(7, self.review(), SHA)
         assert res.status == "dry_run" and res.dry_run
         assert res.endpoint == "https://api.github.com/repos/denticare/ops/pulls/7/reviews"
-        assert json.loads(Path(res.saved_to).read_text()) == res.payload
+        assert json.loads(Path(res.saved_to).read_text(encoding="utf-8")) == res.payload
 
     def test_live_send_success(self):
         seen = {}
@@ -241,13 +241,13 @@ def pr_event(action="opened", sha=SHA, number=12, repo="denticare/clinic-ops") -
 
 
 def fixture_fetcher(name: str, calls: list):
-    meta = json.loads((FIXTURES / name / "metadata.json").read_text())
+    meta = json.loads((FIXTURES / name / "metadata.json").read_text(encoding="utf-8"))
     repo_dir = FIXTURES / name / "repo"
 
     def fetch(full_name, number, sha):
         calls.append((full_name, number, sha))
-        files = {p: (repo_dir / p).read_text() for p in meta["changed_files"]}
-        return PRSnapshot(diff_text=(FIXTURES / name / "pr.diff").read_text(), files=files)
+        files = {p: (repo_dir / p).read_text(encoding="utf-8") for p in meta["changed_files"]}
+        return PRSnapshot(diff_text=(FIXTURES / name / "pr.diff").read_text(encoding="utf-8"), files=files)
 
     return fetch
 
@@ -386,9 +386,9 @@ class TestLocalEndpoint:
     def test_raw_diff_review(self, make_client):
         client, _, _ = make_client()
         name = "pr_03_clinic_logic_silent_fail"
-        src = (FIXTURES / name / "repo/denticare_ops/stock.py").read_text()
+        src = (FIXTURES / name / "repo/denticare_ops/stock.py").read_text(encoding="utf-8")
         r = client.post("/review/local", json={
-            "diff": (FIXTURES / name / "pr.diff").read_text(),
+            "diff": (FIXTURES / name / "pr.diff").read_text(encoding="utf-8"),
             "files": {"denticare_ops/stock.py": src},
             "profile": "modern_denticare",
         })

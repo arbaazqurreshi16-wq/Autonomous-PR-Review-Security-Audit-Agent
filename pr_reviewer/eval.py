@@ -40,6 +40,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from pr_reviewer._console import ensure_utf8_stdio
 from pr_reviewer.auditor import _select_provider, audit_pr
 from pr_reviewer.context import ContextExtractor
 from pr_reviewer.diff_parser import is_valid_inline_target, parse_unified_diff
@@ -207,7 +208,7 @@ def compute_metrics(results: list[PRResult]) -> Metrics:
 # --------------------------------------------------------------------------
 
 def load_labels(path: str | Path = DEFAULT_LABELS) -> dict[str, FixtureLabel]:
-    raw = json.loads(Path(path).read_text())
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
     return {name: FixtureLabel.model_validate(v) for name, v in raw["fixtures"].items()}
 
 
@@ -215,11 +216,11 @@ def evaluate_fixture(name: str, label: FixtureLabel, *, fixtures_dir: Path = DEF
                      profile_name: str = "modern_denticare", use_llm: bool = False, offline: bool = True,
                      min_confidence: float = 0.70, llm_client=None) -> PRResult:
     d = fixtures_dir / name
-    meta = json.loads((d / "metadata.json").read_text())
+    meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
     profile = load_profile(meta.get("profile", profile_name))
     repo = d / meta.get("repo_dir", "repo")
 
-    diff = parse_unified_diff((d / meta.get("diff_file", "pr.diff")).read_text())          # diff_parser
+    diff = parse_unified_diff((d / meta.get("diff_file", "pr.diff")).read_text(encoding="utf-8"))          # diff_parser
     contexts = ContextExtractor(repo).for_diff(diff)                                       # context
     static = run_static_checks(diff, repo, profile)                                        # static_checks
     findings = audit_pr(diff, contexts, profile, static, use_llm=use_llm, offline=offline,  # auditor
@@ -231,7 +232,7 @@ def evaluate_fixture(name: str, label: FixtureLabel, *, fixtures_dir: Path = DEF
         int(meta.get("number", 1)), review, commit)
 
     # Score what would actually be posted (the payload), re-validated against a fresh parse.
-    fresh = parse_unified_diff((d / meta.get("diff_file", "pr.diff")).read_text())
+    fresh = parse_unified_diff((d / meta.get("diff_file", "pr.diff")).read_text(encoding="utf-8"))
     comments: list[PostedComment] = []
     for pc, f in zip(submit.payload["comments"], review.findings):
         comments.append(PostedComment(
@@ -404,6 +405,7 @@ def print_summary(rep: EvalReport, stream=None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser(prog="python -m pr_reviewer.eval", description=__doc__.split("\n")[0])
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--offline", action="store_true", default=True, help="offline heuristics only (default)")
@@ -420,10 +422,10 @@ def main(argv: list[str] | None = None) -> int:
                    offline=not args.use_llm, min_confidence=args.min_confidence, split=args.split)
     print_summary(rep)
     if args.report:
-        Path(args.report).write_text(render_markdown(rep))
+        Path(args.report).write_text(render_markdown(rep), encoding="utf-8")
         print(f"\nreport written to {args.report}")
     if args.json_path:
-        Path(args.json_path).write_text(rep.model_dump_json(indent=2))
+        Path(args.json_path).write_text(rep.model_dump_json(indent=2), encoding="utf-8")
         print(f"json written to {args.json_path}")
     return 0
 

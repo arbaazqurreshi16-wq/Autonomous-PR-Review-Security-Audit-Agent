@@ -64,7 +64,7 @@ class TestLabels:
         from pr_reviewer.diff_parser import parse_unified_diff
 
         for name, label in load_labels().items():
-            diff = parse_unified_diff((DEFAULT_FIXTURES / name / "pr.diff").read_text())
+            diff = parse_unified_diff((DEFAULT_FIXTURES / name / "pr.diff").read_text(encoding="utf-8"))
             for e in label.expected_findings:
                 assert diff.is_valid_inline_target(e.path, e.line, "RIGHT"), (name, e.id)
 
@@ -161,14 +161,14 @@ class TestEvalOffline:
         report = tmp_path / "eval_report.md"
         out_json = tmp_path / "eval.json"
         assert main(["--offline", "--report", str(report), "--json", str(out_json)]) == 0
-        text = report.read_text()
+        text = report.read_text(encoding="utf-8")
         for section in ("# Modern Denticare PR Reviewer: Benchmark Report", "## Summary", "Bug detection recall",
                         "Precision", "Clean-PR false-positive rate", "Line-mapping validity", "Decision accuracy",
                         "## Recall by risk area", "## Per-PR results", "## Missed bugs",
                         "## Unmatched comments (false positives)", "## Method"):
             assert section in text
         assert "pr_08_clinic_clean_reminders" in text
-        data = json.loads(out_json.read_text())
+        data = json.loads(out_json.read_text(encoding="utf-8"))
         assert data["overall"]["prs"] >= 8
         printed = capsys.readouterr().out
         assert "Bug detection recall" in printed and "report written to" in printed
@@ -269,12 +269,12 @@ def _post(client, body, delivery="d1"):
 
 
 def _fetcher(name, calls):
-    meta = json.loads((DEFAULT_FIXTURES / name / "metadata.json").read_text())
+    meta = json.loads((DEFAULT_FIXTURES / name / "metadata.json").read_text(encoding="utf-8"))
 
     def fetch(repo, number, sha):
         calls.append((repo, number, sha))
-        return PRSnapshot(diff_text=(DEFAULT_FIXTURES / name / "pr.diff").read_text(),
-                          files={p: (DEFAULT_FIXTURES / name / "repo" / p).read_text() for p in meta["changed_files"]})
+        return PRSnapshot(diff_text=(DEFAULT_FIXTURES / name / "pr.diff").read_text(encoding="utf-8"),
+                          files={p: (DEFAULT_FIXTURES / name / "repo" / p).read_text(encoding="utf-8") for p in meta["changed_files"]})
     return fetch
 
 

@@ -31,8 +31,8 @@ def no_llm_keys(monkeypatch):
 
 def load(pr_id: str):
     d = FIXTURES / pr_id
-    meta = json.loads((d / "metadata.json").read_text())
-    diff = parse_unified_diff((d / meta["diff_file"]).read_text())
+    meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
+    diff = parse_unified_diff((d / meta["diff_file"]).read_text(encoding="utf-8"))
     repo = d / meta["repo_dir"]
     return meta, diff, repo
 
@@ -160,7 +160,7 @@ def legacy(conn, q):
         assert findings[0].risk_area == "hardcoded_secrets"
 
     def test_profile_gates_checks(self):
-        data = json.loads((ROOT / "config/profiles/modern_denticare.json").read_text())
+        data = json.loads((ROOT / "config/profiles/modern_denticare.json").read_text(encoding="utf-8"))
         data["risk_areas"] = [a for a in data["risk_areas"] if a["id"] != "hardcoded_credentials"]
         from pr_reviewer.profiles import ReviewProfile
 

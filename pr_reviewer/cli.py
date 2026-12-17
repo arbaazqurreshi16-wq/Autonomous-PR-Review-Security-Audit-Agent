@@ -18,6 +18,7 @@ import sys
 import textwrap
 from pathlib import Path
 
+from pr_reviewer._console import ensure_utf8_stdio
 from pr_reviewer.pipeline import FIXTURES_DIR, run_review
 from pr_reviewer.verifier import VerifiedReview
 
@@ -38,7 +39,7 @@ def load_env_file(path: str | Path) -> list[str]:
     if not p.is_file():
         return []
     loaded = []
-    for raw in p.read_text().splitlines():
+    for raw in p.read_text(encoding="utf-8-sig").splitlines():  # tolerate a BOM from Windows editors
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -128,15 +129,15 @@ def cmd_review(args: argparse.Namespace) -> int:
 
     if args.fixture:
         d = _resolve_fixture(args.fixture)
-        meta = json.loads((d / "metadata.json").read_text())
-        diff_text = (d / meta.get("diff_file", "pr.diff")).read_text()
+        meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
+        diff_text = (d / meta.get("diff_file", "pr.diff")).read_text(encoding="utf-8")
         repo = d / meta.get("repo_dir", "repo")
         title = f"{d.name}: {meta.get('title', '')}".rstrip(": ")
     else:
         diff_path = Path(args.diff)
         if not diff_path.is_file():
             raise SystemExit(f"error: diff file not found: {args.diff}")
-        diff_text = diff_path.read_text()
+        diff_text = diff_path.read_text(encoding="utf-8")
         repo = Path(args.repo) if args.repo else None
         if repo is not None and not repo.is_dir():
             raise SystemExit(f"error: repo directory not found: {args.repo}")
@@ -177,7 +178,7 @@ def cmd_review(args: argparse.Namespace) -> int:
                   + "".join(f"\n  note: {n}" for n in submit.notes)
                   + (f"\n  error: {submit.error}" if submit.error else ""))
     if args.markdown:
-        Path(args.markdown).write_text(format_markdown(review, title=title, submit=submit))
+        Path(args.markdown).write_text(format_markdown(review, title=title, submit=submit), encoding="utf-8")
     if submit is not None and submit.status == "error":
         return 2
     if args.fail_on_blocking and review.decision == "REQUEST_CHANGES":
@@ -268,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    ensure_utf8_stdio()
     args = build_parser().parse_args(argv)
     load_env_file(args.env_file)
     return int(args.func(args) or 0)

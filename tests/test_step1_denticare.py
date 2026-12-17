@@ -24,7 +24,7 @@ PR_IDS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
 
 def load_pr(pr_id: str):
     d = FIXTURES / pr_id
-    meta = json.loads((d / "metadata.json").read_text())
+    meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
     return d, meta, parse_diff_file(d / meta["diff_file"])
 
 
@@ -74,7 +74,7 @@ class TestProfile:
         assert any(re.search(h, 'SMS_API_KEY = "abcd1234efgh"') for h in secrets.pattern_hints)
 
     def _base(self) -> dict:
-        return json.loads((PROFILES_DIR / "modern_denticare.json").read_text())
+        return json.loads((PROFILES_DIR / "modern_denticare.json").read_text(encoding="utf-8"))
 
     def test_rejects_unknown_fields(self):
         data = self._base() | {"surprise": True}
@@ -123,7 +123,7 @@ def test_fixture_integrity(pr_id):
     assert meta["expected_clean"] is (meta["planted_bug_count"] == 0)
     valid_cats = {c.value for c in RiskCategory}
     for f in diff.files:
-        src = (d / meta["repo_dir"] / f.path).read_text().splitlines()
+        src = (d / meta["repo_dir"] / f.path).read_text(encoding="utf-8").splitlines()
         # Every RIGHT-side line in the diff must match the repo snapshot verbatim.
         for ln in f.lines:
             if ln.new_line is not None:
@@ -309,7 +309,7 @@ class TestContext:
         d, meta, diff = load_pr("pr_03_clinic_logic_silent_fail")
         ex = ContextExtractor(d / meta["repo_dir"], window=50)
         c2 = ex.for_file(diff.file("denticare_ops/stock.py"))[1]
-        total = len((d / "repo/denticare_ops/stock.py").read_text().splitlines())
+        total = len((d / "repo/denticare_ops/stock.py").read_text(encoding="utf-8").splitlines())
         assert c2.window_end == total and c2.window_start == 19
 
     def test_module_level_function_pr01(self):

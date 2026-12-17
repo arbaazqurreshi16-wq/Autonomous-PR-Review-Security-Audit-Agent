@@ -84,7 +84,7 @@ class TestEvalAndServe:
         code, out = run_cli(capsys, "eval", "--offline", "--report", str(report))
         assert code == 0 and report.is_file()
         assert "Bug detection recall" in out and "Decision accuracy" in out
-        assert "## Summary" in report.read_text()
+        assert "## Summary" in report.read_text(encoding="utf-8")
 
     def test_serve_invokes_uvicorn(self, monkeypatch, capsys):
         import uvicorn
@@ -106,7 +106,7 @@ class TestEvalAndServe:
     def test_module_entry_point(self, tmp_path):
         proc = subprocess.run(
             [sys.executable, "-m", "pr_reviewer.cli", "review", "--fixture", "pr_04_clinic_clean_feature"],
-            capture_output=True, text=True, cwd=tmp_path, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", cwd=tmp_path, timeout=60,
             env={**os.environ, "PYTHONPATH": str(ROOT)},
         )
         assert proc.returncode == 0, proc.stderr
@@ -116,7 +116,7 @@ class TestEvalAndServe:
 class TestEnvFile:
     def test_load_env_file_does_not_override(self, tmp_path, monkeypatch):
         env = tmp_path / ".env"
-        env.write_text('# comment\nDENTICARE_TEST_A="from-file"\nexport DENTICARE_TEST_B=b\nDENTICARE_TEST_C=c\n')
+        env.write_text('# comment\nDENTICARE_TEST_A="from-file"\nexport DENTICARE_TEST_B=b\nDENTICARE_TEST_C=c\n', encoding="utf-8")
         monkeypatch.setenv("DENTICARE_TEST_C", "from-env")
         monkeypatch.delenv("DENTICARE_TEST_A", raising=False)
         monkeypatch.delenv("DENTICARE_TEST_B", raising=False)
@@ -128,13 +128,13 @@ class TestEnvFile:
 
 class TestRepoReadiness:
     def test_gitignore(self):
-        text = (ROOT / ".gitignore").read_text().splitlines()
+        text = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         for entry in (".env", "*.db", "__pycache__/", ".venv/", ".pytest_cache/", ".denticare/", "*.sqlite3"):
             assert entry in text, entry
         assert "!.env.example" in text
 
     def test_env_example_has_no_secrets(self):
-        text = (ROOT / ".env.example").read_text()
+        text = (ROOT / ".env.example").read_text(encoding="utf-8")
         for var in ("DENTICARE_DRY_RUN", "GITHUB_TOKEN", "GITHUB_WEBHOOK_SECRET", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
             assert re.search(rf"^{var}=", text, re.M), var
         assert re.search(r"^DENTICARE_DRY_RUN=1$", text, re.M)
@@ -142,7 +142,7 @@ class TestRepoReadiness:
             assert re.search(rf"^{var}=$", text, re.M), f"{var} must be blank in the example"
 
     def test_readme_documents_commands_and_metrics(self):
-        readme = (ROOT / "README.md").read_text()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for snippet in ("uv run pytest",
                         "uv run python -m pr_reviewer.cli review --fixture fixtures/sample_prs/pr_01_clinic_sqli --offline",
                         "uv run python -m pr_reviewer.cli eval --offline",
@@ -155,6 +155,6 @@ class TestRepoReadiness:
         from pr_reviewer.eval import run_eval
 
         o = run_eval().overall
-        readme = (ROOT / "README.md").read_text()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
         assert f"({o.matched_findings}/{o.expected_findings})" in readme
         assert f"({o.matched_comments}/{o.posted_comments})" in readme
