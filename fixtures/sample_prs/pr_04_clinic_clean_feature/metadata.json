@@ -1,0 +1,18 @@
+{
+  "id": "pr_04_clinic_clean_feature",
+  "number": 104,
+  "title": "Add find_open_slots scheduling helper",
+  "description": "Computes free appointment slots for a dentist on a given day with validated inputs and parameterized SQL.",
+  "author": "scheduling-dev",
+  "base_branch": "main",
+  "head_branch": "feature/open-slots",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/scheduling.py"
+  ],
+  "expected_clean": true,
+  "planted_bug_count": 0,
+  "planted_bugs": []
+}

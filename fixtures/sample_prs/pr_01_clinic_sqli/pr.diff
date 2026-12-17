@@ -1,0 +1,26 @@
+diff --git a/denticare_ops/appointments.py b/denticare_ops/appointments.py
+index 6ed028f..41cc0b3 100644
+--- a/denticare_ops/appointments.py
++++ b/denticare_ops/appointments.py
+@@ -44,3 +44,21 @@ class AppointmentRepository:
+             (patient_id,),
+         )
+         return [Appointment(*r) for r in cur.fetchall()]
++
++    def find_by_date(self, day: str, status: str = "booked") -> list[Appointment]:
++        """Front-desk view: all appointments on a given day (YYYY-MM-DD)."""
++        query = (
++            "SELECT id, patient_id, dentist_id, starts_at, status FROM appointments "
++            "WHERE date(starts_at) = '%s' AND status = '%s' ORDER BY starts_at" % (day, status)
++        )
++        cur = self.conn.execute(query)
++        return [Appointment(*r) for r in cur.fetchall()]
++
++
++def search_patient_records(conn: sqlite3.Connection, last_name: str, clinic_id: str) -> list[dict]:
++    """Search administrative patient records by surname for the reception desk."""
++    logger.info("patient search requested")
++    sql = f"SELECT id, first_name, last_name, phone FROM patient_records WHERE clinic_id = {clinic_id} AND last_name LIKE '%{last_name}%'"
++    cur = conn.execute(sql)
++    cols = [c[0] for c in cur.description]
++    return [dict(zip(cols, r)) for r in cur.fetchall()]

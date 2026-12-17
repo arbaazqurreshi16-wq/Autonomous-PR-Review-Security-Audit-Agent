@@ -1,0 +1,25 @@
+[project]
+name = "denticare-pr-reviewer"
+version = "0.1.0"
+description = "Autonomous PR Review & Security Audit Agent for Modern Denticare clinic-operations software"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.0,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pr_reviewer"
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

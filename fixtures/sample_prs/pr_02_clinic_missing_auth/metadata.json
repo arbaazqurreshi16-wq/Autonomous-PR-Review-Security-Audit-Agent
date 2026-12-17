@@ -1,0 +1,39 @@
+{
+  "id": "pr_02_clinic_missing_auth",
+  "number": 102,
+  "title": "Allow deleting maintenance logs and manual inventory corrections",
+  "description": "Adds delete for mis-logged equipment maintenance entries and a manual stock-count correction endpoint.",
+  "author": "ops-dev",
+  "base_branch": "main",
+  "head_branch": "feature/maintenance-delete-inventory-adjust",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/equipment.py"
+  ],
+  "expected_clean": false,
+  "planted_bug_count": 2,
+  "planted_bugs": [
+    {
+      "id": "PR02-B1",
+      "category": "unauthorized_record_mutation",
+      "severity": "critical",
+      "path": "denticare_ops/equipment.py",
+      "line": 42,
+      "side": "RIGHT",
+      "anchor": "self.conn.execute(\"DELETE FROM equipment_maintenance",
+      "description": "delete_record deletes a maintenance log entry with no require_role check; any authenticated staff user can erase equipment service history."
+    },
+    {
+      "id": "PR02-B2",
+      "category": "unauthorized_record_mutation",
+      "severity": "critical",
+      "path": "denticare_ops/equipment.py",
+      "line": 62,
+      "side": "RIGHT",
+      "anchor": "if \"manager\" in user.username:",
+      "description": "adjust_quantity mutates inventory and commits before any permission check, and the check only runs when the username contains 'manager' (bypassable / wrong order)."
+    }
+  ]
+}

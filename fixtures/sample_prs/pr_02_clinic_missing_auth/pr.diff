@@ -1,0 +1,35 @@
+diff --git a/denticare_ops/equipment.py b/denticare_ops/equipment.py
+index 5707819..54aaf20 100644
+--- a/denticare_ops/equipment.py
++++ b/denticare_ops/equipment.py
+@@ -36,3 +36,30 @@ class MaintenanceService:
+             (notes, record_id),
+         )
+         self.conn.commit()
++
++    def delete_record(self, user: StaffUser, record_id: int) -> None:
++        """Remove a maintenance log entry (e.g. logged against the wrong chair)."""
++        self.conn.execute("DELETE FROM equipment_maintenance WHERE id = ?", (record_id,))
++        self.conn.commit()
++        logger.info("maintenance record deleted", extra={"record_id": record_id, "by": user.id})
++
++
++class InventoryService:
++    def __init__(self, conn: sqlite3.Connection) -> None:
++        self.conn = conn
++
++    def adjust_quantity(self, user: StaffUser, item_id: int, delta: int, reason: str) -> int:
++        """Manual stock correction after a physical count."""
++        self.conn.execute(
++            "UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?",
++            (delta, item_id),
++        )
++        self.conn.execute(
++            "INSERT INTO stock_movements (item_id, delta, reason, actor_id) VALUES (?, ?, ?, ?)",
++            (item_id, delta, reason, user.id),
++        )
++        self.conn.commit()
++        if "manager" in user.username:
++            require_role(user, *INVENTORY_ROLES)
++        row = self.conn.execute("SELECT quantity FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
++        return int(row[0]) if row else 0

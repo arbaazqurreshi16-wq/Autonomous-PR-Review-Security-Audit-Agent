@@ -1,0 +1,38 @@
+diff --git a/denticare_ops/stock.py b/denticare_ops/stock.py
+index 0876116..f0fc781 100644
+--- a/denticare_ops/stock.py
++++ b/denticare_ops/stock.py
+@@ -33,8 +33,12 @@ class StockLedger:
+         self.conn = conn
+ 
+     def consume(self, visit_id: int, items: list[ConsumedItem]) -> None:
+-        for item in items:
+-            current = get_quantity(self.conn, item.item_id)
++        for idx in range(len(items) + 1):
++            item = items[idx]
++            row = self.conn.execute(
++                "SELECT quantity FROM inventory_items WHERE id = ?", (item.item_id,)
++            ).fetchone()
++            current = row[0]
+             if item.quantity > current:
+                 raise StockError(f"insufficient stock for item {item.item_id}")
+             self.conn.execute(
+@@ -65,3 +69,18 @@ class BillingUpdater:
+             (invoice_id, description, amount_cents),
+         )
+         self.conn.commit()
++
++    def bill_consumables(self, invoice_id: int, items: list[ConsumedItem], unit_prices: dict[int, int]) -> None:
++        """Add one invoice line per consumable and refresh the invoice total."""
++        try:
++            for item in items:
++                price = unit_prices.get(item.item_id)
++                self.add_line(invoice_id, f"consumable {item.item_id}", price * item.quantity)
++            self.conn.execute(
++                "UPDATE invoices SET total_cents = "
++                "(SELECT SUM(amount_cents) FROM invoice_lines WHERE invoice_id = ?) WHERE id = ?",
++                (invoice_id, invoice_id),
++            )
++            self.conn.commit()
++        except Exception:
++            pass

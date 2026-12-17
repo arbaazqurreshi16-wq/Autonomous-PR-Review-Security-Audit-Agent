@@ -1,0 +1,49 @@
+{
+  "id": "pr_01_clinic_sqli",
+  "number": 101,
+  "title": "Add date search and patient-record surname search for reception",
+  "description": "Reception asked to pull up the day's appointments by date and to look up patient administrative records by surname.",
+  "author": "frontdesk-dev",
+  "base_branch": "main",
+  "head_branch": "feature/reception-search",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/appointments.py"
+  ],
+  "expected_clean": false,
+  "planted_bug_count": 3,
+  "planted_bugs": [
+    {
+      "id": "PR01-B1",
+      "category": "sql_injection_input_validation",
+      "severity": "critical",
+      "path": "denticare_ops/appointments.py",
+      "line": 52,
+      "side": "RIGHT",
+      "anchor": "\"WHERE date(starts_at) = '%s' AND status = '%s' ORDER BY starts_at\" % (day, status)",
+      "description": "Appointment date search builds SQL with % string formatting; `day` and `status` come from the request unvalidated, allowing SQL injection."
+    },
+    {
+      "id": "PR01-B2",
+      "category": "sql_injection_input_validation",
+      "severity": "critical",
+      "path": "denticare_ops/appointments.py",
+      "line": 61,
+      "side": "RIGHT",
+      "anchor": "sql = f\"SELECT id, first_name",
+      "description": "Patient-record search interpolates `last_name` and `clinic_id` into an f-string SQL query; exposes patient records across clinics via injection."
+    },
+    {
+      "id": "PR01-B3",
+      "category": "sql_injection_input_validation",
+      "severity": "high",
+      "path": "denticare_ops/appointments.py",
+      "line": 48,
+      "side": "RIGHT",
+      "anchor": "def find_by_date(self, day: str",
+      "description": "`day` is never parsed as an ISO date and `status` is not allow-listed before use (missing input validation)."
+    }
+  ]
+}

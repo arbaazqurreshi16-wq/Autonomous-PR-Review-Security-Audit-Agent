@@ -1,0 +1,140 @@
+{
+  "domain_name": "modern_denticare_clinic_ops",
+  "display_name": "Modern Denticare - Clinic Operations & Data Integrity",
+  "version": "1.0.0",
+  "description": "Review policy for Modern Denticare's operational software: appointment scheduling, patient administrative records, inventory and stock, equipment maintenance, and billing. Focus on security and data-integrity defects that could leak records, corrupt stock or billing data, or let staff act beyond their role.",
+  "out_of_scope": [
+    "medical or dental diagnosis logic",
+    "treatment recommendations or clinical decision support",
+    "UI copy, wording, or visual design"
+  ],
+  "protected_entities": [
+    "appointments",
+    "patient_records",
+    "inventory_items",
+    "stock_movements",
+    "equipment_maintenance",
+    "invoices",
+    "payments",
+    "staff_users"
+  ],
+  "risk_areas": [
+    {
+      "id": "sql_input_validation",
+      "category": "sql_injection_input_validation",
+      "title": "SQL injection / missing input validation",
+      "severity": "critical",
+      "description": "SQL built with string formatting or concatenation, or request parameters (patient IDs, appointment dates, search terms) used without type/range validation.",
+      "indicators": [
+        "f-string, % formatting, .format() or + concatenation inside SQL text",
+        "cursor.execute called with a single pre-built string and no params",
+        "request/query parameters passed straight into lookups without int()/date parsing or allow-listing"
+      ],
+      "pattern_hints": [
+        "execute\\(\\s*f[\"']",
+        "execute\\([^,]*%\\s*\\(",
+        "execute\\([^,]*\\.format\\(",
+        "(SELECT|UPDATE|DELETE|INSERT)[^\"']*[\"']\\s*\\+"
+      ],
+      "clinic_examples": ["patient record lookup by name", "appointment search by date range"]
+    },
+    {
+      "id": "unauthorized_record_mutation",
+      "category": "unauthorized_record_mutation",
+      "title": "Unauthorized record update/delete",
+      "severity": "critical",
+      "description": "Create/update/delete of protected clinic records without a role or permission check, or with a check that can be bypassed.",
+      "indicators": [
+        "DELETE/UPDATE handler with no require_role / has_permission call",
+        "permission check performed after the mutation or only on one branch",
+        "trusting a client-supplied role or user id"
+      ],
+      "pattern_hints": ["\\bDELETE\\s+FROM\\b", "\\bUPDATE\\s+\\w+\\s+SET\\b"],
+      "clinic_examples": ["deleting an equipment maintenance log", "editing inventory quantities"]
+    },
+    {
+      "id": "silent_exception_swallowing",
+      "category": "silent_exception_swallowing",
+      "title": "Silently swallowed exceptions",
+      "severity": "high",
+      "description": "Broad exception handlers that discard errors (pass, bare return, continue) during writes, so failed stock or billing updates look successful.",
+      "indicators": [
+        "except Exception: pass",
+        "bare except: with no logging or re-raise",
+        "error handler that returns a success value"
+      ],
+      "pattern_hints": ["except\\s*(Exception)?\\s*:\\s*(pass)?\\s*$", "except\\s+Exception\\s+as\\s+\\w+\\s*:\\s*pass"],
+      "clinic_examples": ["stock decrement after a procedure", "invoice line total update"]
+    },
+    {
+      "id": "hardcoded_credentials",
+      "category": "hardcoded_secrets",
+      "title": "Hardcoded credentials / API keys",
+      "severity": "critical",
+      "description": "Passwords, database URLs with credentials, payment-gateway keys, SMS/email API tokens committed in source.",
+      "indicators": [
+        "string literal assigned to *_KEY, *_TOKEN, PASSWORD, SECRET",
+        "connection strings with user:password@host",
+        "provider key prefixes like sk_live_, AKIA"
+      ],
+      "pattern_hints": [
+        "(?i)(api_?key|secret|password|token)\\s*=\\s*[\"'][^\"']{6,}[\"']",
+        "sk_live_[0-9a-zA-Z]+",
+        "AKIA[0-9A-Z]{16}",
+        "://[^/\\s:]+:[^@\\s]+@"
+      ],
+      "clinic_examples": ["SMS reminder provider token", "payment terminal API key"]
+    },
+    {
+      "id": "unsafe_file_command_execution",
+      "category": "unsafe_file_command_execution",
+      "title": "Unsafe file or command execution",
+      "severity": "critical",
+      "description": "Shell commands, eval/exec, pickle loads, or file paths built from user input (report exports, backup scripts, uploaded documents).",
+      "indicators": [
+        "subprocess with shell=True and interpolated input",
+        "os.system / eval / exec on request data",
+        "open() or path joins on unsanitised file names (path traversal)",
+        "pickle.load / yaml.load on untrusted data"
+      ],
+      "pattern_hints": ["shell\\s*=\\s*True", "\\bos\\.system\\(", "\\beval\\(", "\\bexec\\(", "pickle\\.loads?\\(", "yaml\\.load\\("],
+      "clinic_examples": ["exporting a daily schedule to CSV", "restoring a database backup"]
+    },
+    {
+      "id": "off_by_one_none_bugs",
+      "category": "off_by_one_none_bugs",
+      "title": "Off-by-one and None dereference bugs",
+      "severity": "high",
+      "description": "Boundary errors in ranges, slots and quantities, or attribute/index access on values that can be None (fetchone(), dict.get(), optional lookups).",
+      "indicators": [
+        "range(len(x) + 1) or <= len(x) loops",
+        "using fetchone()/get() result without a None check",
+        "inclusive/exclusive mix-ups on appointment slots or stock thresholds"
+      ],
+      "pattern_hints": ["range\\(\\s*len\\([^)]*\\)\\s*\\+\\s*1\\s*\\)", "fetchone\\(\\)\\s*\\["],
+      "clinic_examples": ["last appointment slot of the day", "reorder threshold on stock levels"]
+    }
+  ],
+  "noise_suppression": [
+    {
+      "id": "style_formatting",
+      "description": "Ignore formatting and style-only nitpicks; a formatter/linter owns these.",
+      "suppress_categories": ["formatting", "whitespace", "line_length", "quote_style", "import_order", "trailing_comma"]
+    },
+    {
+      "id": "naming_and_docs",
+      "description": "Ignore naming preferences, docstring wording and comment phrasing unless they hide a real defect.",
+      "suppress_categories": ["naming", "docstring", "comment_wording", "typo"]
+    },
+    {
+      "id": "speculative_refactors",
+      "description": "Ignore refactor or micro-optimisation suggestions that do not fix a bug or risk.",
+      "suppress_categories": ["refactor_suggestion", "micro_optimization", "type_hint_style"]
+    }
+  ],
+  "thresholds": {
+    "min_confidence_to_comment": 0.6,
+    "max_comments_per_pr": 15,
+    "block_merge_on": ["critical"]
+  }
+}

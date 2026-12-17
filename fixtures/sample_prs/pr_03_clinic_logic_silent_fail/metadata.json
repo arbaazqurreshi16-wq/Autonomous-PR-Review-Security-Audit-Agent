@@ -1,0 +1,59 @@
+{
+  "id": "pr_03_clinic_logic_silent_fail",
+  "number": 103,
+  "title": "Inline stock lookup in consume() and bill consumables per visit",
+  "description": "Avoids a helper call per item when consuming stock, and adds automatic invoice lines for consumables used in a visit.",
+  "author": "billing-dev",
+  "base_branch": "main",
+  "head_branch": "feature/bill-consumables",
+  "profile": "modern_denticare",
+  "diff_file": "pr.diff",
+  "repo_dir": "repo",
+  "changed_files": [
+    "denticare_ops/stock.py"
+  ],
+  "expected_clean": false,
+  "planted_bug_count": 4,
+  "planted_bugs": [
+    {
+      "id": "PR03-B1",
+      "category": "off_by_one_none_bugs",
+      "severity": "high",
+      "path": "denticare_ops/stock.py",
+      "line": 36,
+      "side": "RIGHT",
+      "anchor": "for idx in range(len(items) + 1):",
+      "description": "Off-by-one: iterates one past the end of `items`, raising IndexError after stock for earlier items was already decremented (uncommitted partial update)."
+    },
+    {
+      "id": "PR03-B2",
+      "category": "off_by_one_none_bugs",
+      "severity": "high",
+      "path": "denticare_ops/stock.py",
+      "line": 41,
+      "side": "RIGHT",
+      "anchor": "current = row[0]",
+      "description": "fetchone() may return None for an unknown item_id; `row[0]` raises TypeError instead of the domain StockError the old helper raised."
+    },
+    {
+      "id": "PR03-B3",
+      "category": "off_by_one_none_bugs",
+      "severity": "high",
+      "path": "denticare_ops/stock.py",
+      "line": 77,
+      "side": "RIGHT",
+      "anchor": "price = unit_prices.get(item.item_id)",
+      "description": "unit_prices.get() returns None for an unpriced consumable; `price * item.quantity` then raises TypeError."
+    },
+    {
+      "id": "PR03-B4",
+      "category": "silent_exception_swallowing",
+      "severity": "high",
+      "path": "denticare_ops/stock.py",
+      "line": 85,
+      "side": "RIGHT",
+      "anchor": "except Exception:",
+      "description": "`except Exception: pass` swallows every failure while writing invoice lines/totals, so partially-billed invoices look successful and errors are never logged."
+    }
+  ]
+}
