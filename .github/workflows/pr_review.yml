@@ -1,0 +1,127 @@
+# Runs the test suite and reviews the PR diff with the Denticare PR reviewer.
+#
+# Safe by default: the review is written to the job summary and uploaded as an
+# artifact. Inline comments are posted ONLY when the repository variable
+# DENTICARE_DRY_RUN is explicitly set to "0" (Settings > Secrets and variables >
+# Actions > Variables). Optional variables:
+#   DENTICARE_PROFILE            modern_denticare (default) | personal_projects
+#   DENTICARE_FAIL_ON_BLOCKING   "1" to fail the job on REQUEST_CHANGES
+# Optional secrets: DENTICARE_GITHUB_TOKEN (PAT/App token used instead of the
+# workflow token when posting), ANTHROPIC_API_KEY / OPENAI_API_KEY (+ variable
+# DENTICARE_USE_LLM=1) for the LLM stage.
+
+name: PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write   # used only by the "Post review" step, which is off unless DENTICARE_DRY_RUN=0
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  DENTICARE_DRY_RUN: ${{ vars.DENTICARE_DRY_RUN || '1' }}
+  DENTICARE_PROFILE: ${{ vars.DENTICARE_PROFILE || 'modern_denticare' }}
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Run tests
+        run: uv run pytest -q
+
+  review:
+    name: Review PR diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Compute PR diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          git diff "origin/${BASE_REF}...HEAD" > pr.diff
+          echo "Changed files:"; git diff --name-only "origin/${BASE_REF}...HEAD"
+
+      - name: Review (dry-run)
+        env:
+          DENTICARE_DRY_RUN: "1"
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          USE_LLM: ${{ vars.DENTICARE_USE_LLM }}
+        run: |
+          mode="--offline"; [ "$USE_LLM" = "1" ] && mode="--use-llm"
+          # The reviewer's own fixtures contain deliberately planted bugs: never review them.
+          uv run python -m pr_reviewer.cli review --diff pr.diff --repo . \
+            --profile "$DENTICARE_PROFILE" $mode \
+            --exclude 'fixtures/**' --exclude 'tests/**' \
+            --markdown review.md | tee review.txt
+          uv run python -m pr_reviewer.cli review --diff pr.diff --repo . \
+            --profile "$DENTICARE_PROFILE" $mode \
+            --exclude 'fixtures/**' --exclude 'tests/**' --json > review.json
+          cat review.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload review artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-review-${{ github.event.pull_request.number }}
+          path: |
+            pr.diff
+            review.txt
+            review.json
+            review.md
+          if-no-files-found: warn
+
+      - name: Post review to the PR (live)
+        if: env.DENTICARE_DRY_RUN == '0'
+        env:
+          GITHUB_TOKEN: ${{ secrets.DENTICARE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN_LOGIN: ${{ vars.DENTICARE_TOKEN_LOGIN || 'github-actions[bot]' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          USE_LLM: ${{ vars.DENTICARE_USE_LLM }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          mode="--offline"; [ "$USE_LLM" = "1" ] && mode="--use-llm"
+          uv run python -m pr_reviewer.cli review --diff pr.diff --repo . \
+            --profile "$DENTICARE_PROFILE" $mode \
+            --exclude 'fixtures/**' --exclude 'tests/**' --hide-dropped \
+            --github-repo "$GITHUB_REPOSITORY" --pr-number "$PR_NUMBER" \
+            --commit-sha "$HEAD_SHA" --pr-author "$PR_AUTHOR"
+
+      - name: Fail on blocking findings
+        if: vars.DENTICARE_FAIL_ON_BLOCKING == '1'
+        run: |
+          decision=$(uv run python -c "import json; print(json.load(open('review.json'))['review']['decision'])")
+          echo "Decision: $decision"
+          test "$decision" != "REQUEST_CHANGES"

@@ -43,7 +43,7 @@ class TestProfile:
 
     def test_covers_all_required_risk_areas(self):
         p = load_profile("modern_denticare")
-        assert p.categories == set(RiskCategory)
+        assert p.categories == set(RiskCategory) - {RiskCategory.NETWORK_CALL_RESILIENCE}
         assert {a.id for a in p.risk_areas} >= {
             "sql_input_validation",
             "unauthorized_record_mutation",

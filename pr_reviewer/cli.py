@@ -97,6 +97,32 @@ def format_review(review: VerifiedReview, *, title: str, show_dropped: bool = Tr
     return "\n".join(out)
 
 
+def format_markdown(review: VerifiedReview, *, title: str, submit=None) -> str:
+    """GitHub-flavoured summary (used for $GITHUB_STEP_SUMMARY in CI)."""
+    icon = {"REQUEST_CHANGES": "🔴", "COMMENT": "🟠", "APPROVE": "✅"}[review.decision]
+    out = [f"## {icon} PR review: {review.decision.replace('_', ' ').title()}", "", f"_{title}_", ""]
+    if review.findings:
+        out += ["| Severity | Location | Finding | Source | Confidence |", "|---|---|---|---|---|"]
+        for f in review.findings:
+            out.append(f"| {f.severity} | `{f.path}:{f.line}` | {f.title} | {f.source} | {f.confidence:.2f} |")
+        out.append("")
+        for f in review.findings:
+            out += [f"<details><summary><code>{f.path}:{f.line}</code> · {f.title}</summary>", "",
+                    f.explanation, "", f"**Suggested fix:** {f.suggested_fix}", "</details>", ""]
+    else:
+        out.append("No security or data-integrity issues found in the changed lines.")
+    if review.dropped_findings:
+        out += ["", f"<sub>{len(review.dropped_findings)} candidate finding(s) dropped by the verifier: "
+                + ", ".join(sorted({d.reason for d in review.dropped_findings})) + "</sub>"]
+    if submit is not None:
+        mode = "dry-run (not posted)" if submit.dry_run else submit.status
+        out += ["", f"**GitHub review:** {mode}, event `{submit.event_sent}`"]
+        out += [f"- {n}" for n in submit.notes]
+        if submit.error:
+            out.append(f"- error: {submit.error}")
+    return "\n".join(out) + "\n"
+
+
 def cmd_review(args: argparse.Namespace) -> int:
     from pr_reviewer.github_client import GitHubReviewClient
 
@@ -119,13 +145,41 @@ def cmd_review(args: argparse.Namespace) -> int:
             print("note: no --repo given; running pattern checks on diff lines only (no function context)",
                   file=sys.stderr)
     live = args.use_llm
-    review = run_review(diff_text, repo, args.profile, use_llm=live, offline=not live,
-                        min_confidence=args.min_confidence)
+    try:
+        review = run_review(diff_text, repo, args.profile, use_llm=live, offline=not live,
+                            min_confidence=args.min_confidence, exclude=args.exclude or None)
+    except FileNotFoundError:
+        raise SystemExit(f"error: unknown profile {args.profile!r} (see config/profiles/)")
+    except ValueError as exc:
+        raise SystemExit(f"error: {exc}")
+
+    submit = None
+    if args.github_repo:
+        if not (args.pr_number and args.commit_sha):
+            raise SystemExit("error: --github-repo needs --pr-number and --commit-sha")
+        dry = os.environ.get("DENTICARE_DRY_RUN", "1").strip().lower() not in {"0", "false", "no", "off"}
+        client = GitHubReviewClient.from_full_name(args.github_repo, dry_run=dry)
+        submit = client.submit_review(args.pr_number, review, args.commit_sha, pr_author=args.pr_author)
+
     if args.json:
-        payload = GitHubReviewClient.build_review_payload(review, "0" * 40)
-        print(json.dumps({"review": review.model_dump(mode="json"), "github_payload": payload}, indent=2))
+        payload = (submit.payload if submit else
+                   GitHubReviewClient.build_review_payload(review, args.commit_sha or "0" * 40))
+        out = {"review": review.model_dump(mode="json"), "github_payload": payload}
+        if submit:
+            out["submit"] = submit.model_dump(exclude={"payload"})
+        print(json.dumps(out, indent=2))
     else:
         print(format_review(review, title=title, show_dropped=not args.hide_dropped))
+        if submit:
+            print(f"\nGitHub: {submit.status} (event={submit.event_sent}"
+                  + (f", http={submit.http_status}" if submit.http_status else "") + ")"
+                  + (f"\n  {submit.html_url}" if submit.html_url else "")
+                  + "".join(f"\n  note: {n}" for n in submit.notes)
+                  + (f"\n  error: {submit.error}" if submit.error else ""))
+    if args.markdown:
+        Path(args.markdown).write_text(format_markdown(review, title=title, submit=submit))
+    if submit is not None and submit.status == "error":
+        return 2
     if args.fail_on_blocking and review.decision == "REQUEST_CHANGES":
         return 1
     return 0
@@ -183,6 +237,14 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--json", action="store_true", help="print VerifiedReview + GitHub payload as JSON")
     r.add_argument("--hide-dropped", action="store_true", help="do not list findings removed by the verifier")
     r.add_argument("--fail-on-blocking", action="store_true", help="exit 1 on REQUEST_CHANGES (for CI)")
+    r.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                   help="skip changed files matching this glob (repeatable), e.g. 'fixtures/**'")
+    r.add_argument("--markdown", metavar="FILE", help="also write a Markdown summary (e.g. $GITHUB_STEP_SUMMARY)")
+    gh = r.add_argument_group("GitHub submission (dry-run unless DENTICARE_DRY_RUN=0)")
+    gh.add_argument("--github-repo", metavar="OWNER/REPO")
+    gh.add_argument("--pr-number", type=int)
+    gh.add_argument("--commit-sha")
+    gh.add_argument("--pr-author", help="PR author login (enables the self-approval downgrade)")
     r.set_defaults(func=cmd_review)
 
     e = sub.add_parser("eval", help="run the benchmark over all fixtures and write eval_report.md")

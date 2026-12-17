@@ -1,0 +1,130 @@
+{
+  "domain_name": "personal_projects_ai_python",
+  "display_name": "Personal Projects - AI & Python Engineering",
+  "version": "1.0.0",
+  "description": "General-purpose review policy for personal AI/Python repositories: LLM apps, agents, API services, scripts and data tooling. Focus on leaked secrets, unsafe execution, fragile network/LLM calls, broken auth on mutating endpoints, and errors that disappear silently.",
+  "out_of_scope": [
+    "code style, formatting and naming preferences",
+    "prompt wording or model choice",
+    "speculative refactors and micro-optimisations"
+  ],
+  "protected_entities": [],
+  "risk_areas": [
+    {
+      "id": "hardcoded_api_secrets",
+      "category": "hardcoded_secrets",
+      "title": "Hardcoded API secrets",
+      "severity": "critical",
+      "description": "LLM provider keys, cloud credentials, database URLs with passwords or webhook secrets committed in source or notebooks.",
+      "indicators": [
+        "string literal assigned to *_API_KEY, *_TOKEN, *_SECRET, PASSWORD",
+        "provider key prefixes such as sk-, sk_live_, AKIA, ghp_, xoxb-",
+        "connection strings with user:password@host"
+      ],
+      "pattern_hints": [
+        "(?i)(api_?key|secret|password|token)\\s*=\\s*[\"'][^\"']{6,}[\"']",
+        "sk-[A-Za-z0-9_-]{16,}",
+        "sk_live_[0-9a-zA-Z]+",
+        "AKIA[0-9A-Z]{16}",
+        "gh[pousr]_[0-9A-Za-z]{20,}",
+        "://[^/\\s:]+:[^@\\s]+@"
+      ],
+      "clinic_examples": []
+    },
+    {
+      "id": "unsafe_execution",
+      "category": "unsafe_file_command_execution",
+      "title": "Unsafe subprocess / eval / file handling",
+      "severity": "critical",
+      "description": "subprocess with shell=True, eval/exec on model or user output, pickle/yaml.load on untrusted data, and file paths built from request input.",
+      "indicators": [
+        "subprocess.run(..., shell=True) with interpolated values",
+        "eval()/exec() on LLM output or request bodies",
+        "pickle.load / yaml.load without SafeLoader",
+        "open()/Path() on user-supplied file names"
+      ],
+      "pattern_hints": ["shell\\s*=\\s*True", "\\bos\\.system\\(", "\\beval\\(", "\\bexec\\(", "pickle\\.loads?\\(", "yaml\\.load\\("],
+      "clinic_examples": []
+    },
+    {
+      "id": "network_call_resilience",
+      "category": "network_call_resilience",
+      "title": "Missing timeouts / error handling on HTTP and LLM calls",
+      "severity": "high",
+      "description": "HTTP requests without a timeout and LLM API calls without error handling, which hang workers or crash jobs on the first transient failure.",
+      "indicators": [
+        "requests.get/post/... without timeout=",
+        "urllib urlopen without timeout",
+        "client.messages.create / chat.completions.create outside try/except"
+      ],
+      "pattern_hints": ["requests\\.(get|post|put|patch|delete)\\((?![^)]*timeout)"],
+      "clinic_examples": []
+    },
+    {
+      "id": "broken_auth",
+      "category": "unauthorized_record_mutation",
+      "title": "Broken or missing auth checks",
+      "severity": "high",
+      "description": "Mutating handlers that update or delete data without an authorization check, with the check after the write, or behind a bypassable condition.",
+      "indicators": [
+        "UPDATE/DELETE executed in a function that receives a user but never checks permissions",
+        "permission check after the mutation or only on one branch",
+        "trusting a client-supplied role or user id"
+      ],
+      "pattern_hints": ["\\bDELETE\\s+FROM\\b", "\\bUPDATE\\s+\\w+\\s+SET\\b"],
+      "clinic_examples": []
+    },
+    {
+      "id": "silent_failures",
+      "category": "silent_exception_swallowing",
+      "title": "Silent exception swallowing",
+      "severity": "high",
+      "description": "Broad except blocks that pass, continue or return a default, hiding failed API calls, writes or tool executions.",
+      "indicators": ["except Exception: pass", "bare except:", "except that returns None/empty without logging"],
+      "pattern_hints": ["except\\s*(Exception)?\\s*:\\s*(pass)?\\s*$"],
+      "clinic_examples": []
+    },
+    {
+      "id": "injection_and_validation",
+      "category": "sql_injection_input_validation",
+      "title": "SQL injection / unvalidated input",
+      "severity": "high",
+      "description": "SQL assembled with f-strings or formatting, and request parameters used without validation.",
+      "indicators": ["f-string or % formatting inside SQL", "execute() with a pre-built string and no params"],
+      "pattern_hints": ["execute\\(\\s*f[\"']", "execute\\([^,]*\\.format\\("],
+      "clinic_examples": []
+    },
+    {
+      "id": "none_and_boundary_bugs",
+      "category": "off_by_one_none_bugs",
+      "title": "None dereference and off-by-one bugs",
+      "severity": "medium",
+      "description": "Using Optional results (dict.get, fetchone, regex match) without a None check, and loop bounds that read past the end.",
+      "indicators": ["range(len(x) + 1)", "fetchone()[0]", "re.match(...).group() without a check"],
+      "pattern_hints": ["range\\(\\s*len\\([^)]*\\)\\s*\\+\\s*1\\s*\\)", "fetchone\\(\\)\\s*\\["],
+      "clinic_examples": []
+    }
+  ],
+  "noise_suppression": [
+    {
+      "id": "style_formatting",
+      "description": "Ignore formatting and style-only nitpicks; ruff/black own these.",
+      "suppress_categories": ["formatting", "whitespace", "line_length", "quote_style", "import_order", "trailing_comma"]
+    },
+    {
+      "id": "naming_docs_typing",
+      "description": "Ignore naming, docstring wording and type-hint style unless they hide a real defect.",
+      "suppress_categories": ["naming", "docstring", "comment_wording", "typo", "type_hint_style"]
+    },
+    {
+      "id": "speculative_refactors",
+      "description": "Ignore refactor or micro-optimisation suggestions that do not fix a bug or risk.",
+      "suppress_categories": ["refactor_suggestion", "micro_optimization"]
+    }
+  ],
+  "thresholds": {
+    "min_confidence_to_comment": 0.6,
+    "max_comments_per_pr": 20,
+    "block_merge_on": ["critical", "high"]
+  }
+}

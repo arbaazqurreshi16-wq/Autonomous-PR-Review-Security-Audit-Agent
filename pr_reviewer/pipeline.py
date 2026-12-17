@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import tempfile
 from pathlib import Path
 
 from pr_reviewer.auditor import LLMClient, audit_pr
 from pr_reviewer.context import ContextExtractor
-from pr_reviewer.diff_parser import parse_unified_diff
+from pr_reviewer.diff_parser import ParsedDiff, parse_unified_diff
 from pr_reviewer.profiles import ReviewProfile, load_profile
 from pr_reviewer.static_checks import run_static_checks
 from pr_reviewer.verifier import VerifiedReview, verify_and_filter_findings
@@ -36,9 +37,14 @@ def run_review(
     offline: bool = True,
     min_confidence: float = 0.70,
     llm_client: LLMClient | None = None,
+    exclude: list[str] | None = None,
 ) -> VerifiedReview:
+    """Run the full pipeline. ``exclude`` drops files matching any glob (e.g. ``fixtures/**``)."""
     prof = resolve_profile(profile)
     diff = parse_unified_diff(diff_text)
+    if exclude:
+        diff = ParsedDiff(files=[f for f in diff.files
+                                 if not any(fnmatch.fnmatch(f.path, pat) for pat in exclude)])
     static = run_static_checks(diff, repo_root, prof)
     contexts = ContextExtractor(repo_root).for_diff(diff) if repo_root is not None else []
     findings = audit_pr(diff, contexts, prof, static, use_llm=use_llm, offline=offline,

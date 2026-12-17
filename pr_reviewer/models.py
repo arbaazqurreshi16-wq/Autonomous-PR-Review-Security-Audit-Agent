@@ -22,6 +22,7 @@ RISK_TO_FINDING_CATEGORY: dict[str, FindingCategory] = {
     "unsafe_file_command_execution": "security",
     "silent_exception_swallowing": "reliability",
     "off_by_one_none_bugs": "bug",
+    "network_call_resilience": "reliability",
 }
 
 

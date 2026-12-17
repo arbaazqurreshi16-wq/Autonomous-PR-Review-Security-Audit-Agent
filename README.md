@@ -112,6 +112,41 @@ Point a GitHub webhook (content type `application/json`, event **Pull requests**
 with the same secret as `GITHUB_WEBHOOK_SECRET`. Each `(repo, PR number, head SHA)` is reviewed exactly once.
 Redeliveries are acknowledged as `duplicate`, and failed jobs are retried on the next delivery.
 
+## Review profiles
+
+| Profile | For | Focus |
+|---|---|---|
+| `modern_denticare` (default) | Clinic operations code | SQL/input validation on patient & appointment lookups, role checks on protected tables (appointments, inventory, maintenance, invoices…), silent failures in stock/billing writes, unsafe backups/exports, secrets, off-by-one/`None` |
+| `personal_projects` | General AI/Python repos | Hardcoded API keys, unsafe `subprocess`/`eval`/`pickle`, HTTP calls without timeouts and LLM calls without error handling, broken auth on mutating handlers, silent `except` blocks |
+
+```bash
+uv run python -m pr_reviewer.cli review --diff change.diff --repo . --profile personal_projects
+```
+
+Profiles are JSON in `config/profiles/`, validated by `ReviewProfile`. Add your own by copying one.
+
+## GitHub Actions
+
+`.github/workflows/pr_review.yml` runs on every pull request (`opened`, `synchronize`, `reopened`):
+
+1. **Tests**: `uv sync --locked` + `uv run pytest`.
+2. **Review**: computes `git diff origin/<base>...HEAD`, runs `pr_reviewer.cli review` (skipping
+   `fixtures/**` and `tests/**`, which contain deliberately planted bugs), writes the result to the job summary,
+   and uploads `review.md`, `review.json`, `review.txt` and `pr.diff` as an artifact.
+3. **Post review** runs **only** when the repository variable `DENTICARE_DRY_RUN` is set to `0`. It uses the
+   `DENTICARE_GITHUB_TOKEN` secret if present, else the workflow's `GITHUB_TOKEN`.
+
+| Repository setting | Type | Effect |
+|---|---|---|
+| `DENTICARE_DRY_RUN` | variable | `0` = post inline comments; anything else / unset = summary + artifact only |
+| `DENTICARE_PROFILE` | variable | `modern_denticare` (default) or `personal_projects` |
+| `DENTICARE_FAIL_ON_BLOCKING` | variable | `1` = fail the check on `REQUEST_CHANGES` |
+| `DENTICARE_USE_LLM` | variable | `1` = enable the LLM stage (needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` secret) |
+| `DENTICARE_GITHUB_TOKEN` | secret | Optional PAT / App token for posting (the workflow token cannot approve PRs) |
+
+PRs from forks get a read-only workflow token, so live posting fails there and is reported in the log.
+The dry-run summary still works.
+
 ## Configuration (`.env`)
 
 | Variable | Default | Purpose |

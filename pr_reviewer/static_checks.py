@@ -55,6 +55,9 @@ FILE_SINKS = {"open", "io.open", "Path", "pathlib.Path", "os.remove", "os.unlink
               "shutil.copy", "shutil.move", "send_file", "os.path.join"}
 PATH_SANITISERS = {"basename", "secure_filename", "is_relative_to", "realpath", "commonpath",
                    "resolve", "normpath", "relative_to"}
+HTTP_NO_DEFAULT_TIMEOUT = {f"requests.{v}" for v in ("get", "post", "put", "patch", "delete", "head", "options", "request")}
+LLM_CALL_SUFFIXES = (".messages.create", ".messages.parse", ".messages.stream", ".chat.completions.create",
+                     ".responses.create", ".completions.create")
 CRITICAL_OP_ATTRS = {"execute", "executemany", "executescript", "commit", "save", "write", "update",
                      "delete", "insert", "add_line", "flush", "send", "post", "charge", "refund"}
 
@@ -212,6 +215,7 @@ class _FileChecker:
         self._check_exec(tree)
         self._check_except(tree)
         self._check_paths(tree)
+        self._check_network(tree)
 
     def _check_sql(self, tree: ast.AST) -> None:
         labels = {"fstring": "f-string", "percent": "% formatting", "format": "str.format()", "concat": "string concatenation"}
@@ -366,7 +370,14 @@ class _FileChecker:
                         continue
                     if name not in FILE_SINKS or sanitised or not node.args:
                         continue
-                    tainted = set().union(*(names_in(a) for a in node.args if _is_dynamic(a))) & params
+                    # Traversal needs an untrusted segment combined with a trusted base
+                    # (join(base, name), f"{base}/{name}", base + name). A whole path
+                    # handed over as-is (open(path)) is the caller's choice, not traversal.
+                    composed: set[str] = set()
+                    for i, a in enumerate(node.args):
+                        if isinstance(a, (ast.JoinedStr, ast.BinOp)) or (i > 0 and len(node.args) > 1):
+                            composed |= names_in(a)
+                    tainted = composed & params
                     if not tainted:
                         continue
                     line = self._target_line(node.lineno, node)
@@ -378,6 +389,40 @@ class _FileChecker:
                                          "with no basename/resolve check, allowing path traversal (e.g. '../../').",
                              fix="Normalise with Path(base, name).resolve() and verify is_relative_to(base), or use os.path.basename / an allow-list.",
                              confidence=0.75, severity="high")
+
+    def _check_network(self, tree: ast.AST) -> None:
+        cat = RiskCategory.NETWORK_CALL_RESILIENCE
+        if cat not in self.enabled:
+            return
+        in_try: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Try) and node.handlers:
+                for stmt in node.body:
+                    in_try.update(id(n) for n in ast.walk(stmt))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = dotted_name(node.func)
+            kw = {k.arg for k in node.keywords}
+            line = self._target_line(node.lineno, node)
+            if line is None:
+                continue
+            if (name in HTTP_NO_DEFAULT_TIMEOUT or name.endswith("urlopen")) and "timeout" not in kw \
+                    and None not in kw:
+                self.add(category=cat, detector="static.http_no_timeout", line=line,
+                         title=f"{name}() without a timeout",
+                         explanation=f"{name}() has no default timeout, so a slow or unresponsive server can hang "
+                                     "this worker indefinitely.",
+                         fix="Pass an explicit timeout (e.g. timeout=10) and handle the timeout exception.",
+                         confidence=0.85)
+            elif name.endswith(LLM_CALL_SUFFIXES) and id(node) not in in_try:
+                self.add(category=cat, detector="static.llm_call_unhandled", line=line,
+                         title="LLM API call without error handling",
+                         explanation=f"{name}() can fail with rate limits, timeouts or API errors; with no try/except "
+                                     "around it, one transient failure crashes the whole job.",
+                         fix="Wrap the call, catch the SDK's API/timeout errors, retry with backoff where sensible, "
+                             "and set an explicit client timeout.",
+                         confidence=0.7, severity="medium")
 
     # -- regex fallback ---------------------------------------------------
     def run_regex(self, added_lines: Iterable[tuple[int, str]]) -> None:

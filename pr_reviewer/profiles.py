@@ -29,7 +29,7 @@ class Severity(StrEnum):
 
 
 class RiskCategory(StrEnum):
-    """The fixed set of risk areas the Denticare reviewer cares about."""
+    """The fixed set of risk areas a profile can enable."""
 
     SQL_INJECTION_INPUT_VALIDATION = "sql_injection_input_validation"
     UNAUTHORIZED_RECORD_MUTATION = "unauthorized_record_mutation"
@@ -37,6 +37,7 @@ class RiskCategory(StrEnum):
     HARDCODED_SECRETS = "hardcoded_secrets"
     UNSAFE_FILE_COMMAND_EXECUTION = "unsafe_file_command_execution"
     OFF_BY_ONE_NONE_BUGS = "off_by_one_none_bugs"
+    NETWORK_CALL_RESILIENCE = "network_call_resilience"
 
 
 class RiskArea(BaseModel):
