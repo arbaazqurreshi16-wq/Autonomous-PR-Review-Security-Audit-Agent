@@ -1,11 +1,34 @@
-# Python-generated files
+# Python
 __pycache__/
 *.py[oc]
+*.egg-info/
 build/
 dist/
 wheels/
-*.egg-info
 
 # Virtual environments
-.venv
+.venv/
+venv/
+
+# Secrets / local config (commit .env.example instead)
+.env
+.env.*
+!.env.example
+
+# Local state: SQLite idempotency ledger, review payloads
 .denticare/
+*.db
+*.sqlite
+*.sqlite3
+review_payloads/
+
+# Test / tool caches and temporary artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+eval.json
+*.log
+*.tmp
+.DS_Store

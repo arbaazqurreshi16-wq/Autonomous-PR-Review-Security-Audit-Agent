@@ -11,6 +11,9 @@ dependencies = [
     "uvicorn>=0.58.0",
 ]
 
+[project.scripts]
+denticare-review = "pr_reviewer.cli:main"
+
 [project.optional-dependencies]
 llm = [
     "anthropic>=0.70",
